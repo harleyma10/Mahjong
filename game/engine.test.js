@@ -1,0 +1,276 @@
+// Run with: node --test
+const test = require('node:test');
+const assert = require('node:assert');
+const { Game, botMove, winInfo } = require('./engine.js');
+
+const HON = { E: 27, S: 28, W: 29, N: 30, R: 31, G: 32, Wh: 33 };
+const T = (s) => s.split(' ').map((x) => (x in HON ? HON[x] : 'mps'.indexOf(x[1]) * 9 + Number(x[0]) - 1));
+const names = ['A', 'B', 'C', 'D'];
+function rng(seed) {
+  return () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+}
+// A game where seat 0 is about to throw `k`, and `seat` holds `hand`.
+function setup(seat, hand, k, melds = []) {
+  const g = new Game(names, rng(1));
+  g.act(0, { type: 'roll' });
+  g.hands = [0, 1, 2, 3].map(() => T('1m 4m 7m 1p 4p 7p 1s 4s 7s E S W N'));
+  g.hands[seat] = T(hand);
+  g.melds[seat] = melds;
+  g.drawn = T(k)[0];
+  return { g, throwIt: () => g.discard(0, T(k)[0]), types: () => g.options(seat).map((o) => o.type) };
+}
+
+const flags = (hand, melds = []) => {
+  const w = winInfo(T(hand), melds);
+  return w && ['pairs', 'allPongs', 'oneSuit', 'orphans'].filter((k) => w[k]).join();
+};
+test('winning shapes', () => {
+  assert.equal(flags('6m 7m 8m 2p 3p 4p 9p 9p 5s 6s 7s 7s 8s 9s'), null); // mixed suits with runs
+  assert.equal(flags('2m 3m 4m 5m 6m 7m 3m 4m 5m R R R E E'), '');
+  assert.equal(flags('2m 3m 4m 5m 5m 5m 3p 3p 3p 7s 7s 7s E E'), null); // one run spoils a mixed hand
+  assert.equal(flags('2m 2m 2m 5p 5p 5p 7s 7s 7s E E E 9m 9m'), 'allPongs');
+  assert.equal(flags('2m 2m 2m 7s 7s 7s 9m 9m', [{ type: 'pong', tiles: T('5p 5p 5p') }, { type: 'kong', tiles: T('E E E E') }]), 'allPongs');
+  assert.equal(flags('2m 2m 2m 5m 5m', [{ type: 'pong', tiles: T('5p 5p 5p') }, { type: 'pong', tiles: T('E E E') }, { type: 'chow', tiles: T('1m 2m 3m') }]), null);
+  assert.equal(flags('1m 1m 4m 4m 9p 9p 2s 2s E E R R G G'), 'pairs');
+  assert.equal(flags('1m 1m 1m 1m 9p 9p 2s 2s E E R R G G'), 'pairs');
+  assert.equal(flags('1m 1m 1m 2m 3m 4m 5m 6m 7m 8m 8m 8m 9m 9m'), 'oneSuit');
+  assert.equal(flags('1m 1m 2m 2m 4m 4m 5m 5m 7m 7m 8m 8m 9m 9m'), 'pairs,oneSuit');
+  assert.equal(flags('1m 1m 1m 2m 3m 4m 5m 6m 7m E E E 9m 9m'), '');
+  assert.equal(flags('1m 2m 4m 5m 6m 7m 3m 4m 5m 7m 8m 9m E E'), null);
+  assert.equal(flags('1m 9m 1p 9p 1s 9s E S W N R G Wh 9s'), 'orphans');
+  assert.equal(flags('1m 9m 1p 9p 1s 9s E S W N R G G 9s'), null); // one missing
+  assert.equal(flags('1m 9m 1p 9p 1s 9s E S W N R G Wh 5s'), null); // the extra tile must be one of them too
+});
+
+test('only the next player can eat; anyone can pong', () => {
+  for (const seat of [1, 2, 3]) {
+    const s = setup(seat, '3m 4m 5m 5m 9p 9p 1s 2s 8s E S W N', '5m');
+    s.throwIt();
+    assert.deepEqual(s.types(), seat === 1 ? ['pong', 'chow'] : ['pong']);
+  }
+});
+
+test('eating locks the suit, winds and dragons stay open', () => {
+  const s = setup(1, '3m 4m 6p 6p E E R R 1s 2s 8s 9s 9s', '5m');
+  s.throwIt();
+  s.g.act(1, { type: 'chow', use: T('3m 4m') });
+  assert.equal(s.g.locks[1], 0);
+  assert.deepEqual(s.g.claimOptions(1, 0, T('6p')[0]), []);
+  assert.deepEqual(s.g.claimOptions(1, 0, T('3s')[0]), []);
+  assert.deepEqual(s.g.claimOptions(1, 2, T('E')[0]), [{ type: 'pong' }]);
+  assert.deepEqual(s.g.claimOptions(1, 2, T('R')[0]), [{ type: 'pong' }]);
+});
+
+test('after a pong in one suit you cannot eat another', () => {
+  const s = setup(1, '3m 4m 6p 7p E E R R 1s 2s', '5m', [{ type: 'pong', tiles: T('9p 9p 9p'), from: 2 }]);
+  assert.deepEqual(s.g.claimOptions(1, 0, T('5m')[0]), []);
+  assert.equal(s.g.claimOptions(1, 0, T('8p')[0])[0].type, 'chow');
+});
+
+test('after eating, the whole winning hand must be that suit plus winds and dragons', () => {
+  const eaten = [{ type: 'chow', tiles: T('1m 2m 3m'), from: 0 }];
+  const mixed = setup(1, '3p 4p 7s 8s 9s 2m 3m 4m E E', '5p', eaten);
+  mixed.g.locks[1] = 0;
+  assert.deepEqual(mixed.g.claimOptions(1, 0, T('5p')[0]), []);
+  const leftover = setup(1, '3m 4m 7s 8s 9s 2m 3m 4m E E', '5m', eaten);
+  leftover.g.locks[1] = 0;
+  assert.ok(!leftover.g.claimOptions(1, 0, T('5m')[0]).some((o) => o.type === 'win'));
+  const clean = setup(1, '3m 4m 7m 8m 9m R R R E E', '5m', eaten);
+  clean.g.locks[1] = 0;
+  clean.throwIt();
+  assert.ok(clean.types().includes('win'));
+});
+
+function pay(g, bonus) { g.wall = [...T('1m 1m'), ...T(bonus).reverse()]; }
+
+test('discard win: 15 plus bonus, thrower pays', () => {
+  const s = setup(1, '2m 3m 4m 5m 6m 7m 3m 4m 7m 8m 9m E E', '5m');
+  s.throwIt();
+  pay(s.g, '2m 6s 1p S'); // seat 1 is South: 2 and 6 hit, the South tile does not
+  s.g.act(1, { type: 'win' });
+  assert.equal(s.g.result.total, 21);
+  assert.deepEqual(s.g.scores, [-21, 21, 0, 0]);
+});
+
+test('self draw 7 pairs as East: 15 + 9 + 9 + bonus, all pay', () => {
+  const s = setup(0, '1m 1m 4m 4m 9p 9p 2s 2s E E R R G', 'G');
+  pay(s.g, '1m 5p 9s 2m');
+  s.g.act(0, { type: 'win' });
+  assert.equal(s.g.result.total, 42);
+  assert.deepEqual(s.g.scores, [126, -42, -42, -42]);
+});
+
+test('qing yi se is 15 + 21, and each kong adds 3', () => {
+  const kong = (t, from) => ({ type: 'kong', tiles: T([t, t, t, t].join(' ')), from });
+  const none = 'E S W N';
+  const plain = setup(1, '1m 1m 1m 2m 3m 4m 5m 6m 7m 8m 8m 8m 9m', '9m');
+  plain.throwIt();
+  pay(plain.g, none);
+  plain.g.act(1, { type: 'win' });
+  assert.equal(plain.g.result.total, 36);
+  const two = setup(1, '2m 3m 4m 5m 6m 7m 8m', '8m', [kong('1m', null), kong('9m', 2)]);
+  two.throwIt();
+  pay(two.g, none);
+  two.g.act(1, { type: 'win' });
+  assert.equal(two.g.result.total, 42);
+  const wind = setup(1, '2m 3m 4m 5m 6m 7m 2m 3m 4m 8m', '8m', [kong('E', 2)]);
+  wind.throwIt();
+  pay(wind.g, none);
+  wind.g.act(1, { type: 'win' });
+  assert.equal(wind.g.result.total, 18);
+});
+
+test('you grab from the front of the wall, and from the back after a kong', () => {
+  const s = setup(1, 'E E E 1m 4m 7m 1p 4p 7p 1s 4s 7s S', 'E');
+  s.throwIt();
+  s.g.act(1, { type: 'kong', kind: T('E')[0] });
+  const wall = [...s.g.wall];
+  s.g.act(1, { type: 'draw', end: 'back' });
+  assert.equal(s.g.drawn, wall[0]);
+  assert.equal(s.g.view(1).backTaken, 1);
+  s.g.discard(1, s.g.drawn);
+  while (s.g.phase === 'claim') { const p = [0, 2, 3].find((x) => s.g.options(x).length); s.g.act(p, { type: 'pass' }); }
+  assert.equal(s.g.phase, 'draw');
+  s.g.act(2, { type: 'draw', end: 'front' });
+  assert.deepEqual(s.g.broken, [false, false, false, false]);
+  assert.equal(s.g.drawn, wall[wall.length - 1]);
+});
+
+test('with 3 in hand you can pong or kong, and after a pong you can kong later', () => {
+  const s = setup(1, '5m 5m 5m 1p 4p 7p 1s 4s 7s E S W N', '5m');
+  s.throwIt();
+  assert.deepEqual(s.types(), ['kong', 'pong']);
+  s.g.act(1, { type: 'pong' });
+  assert.ok(!s.types().includes('kong')); // throw first
+  s.g.act(1, { type: 'discard', kind: T('N')[0] });
+  for (let i = 0; i < 40 && !(s.g.turn === 1 && s.g.phase === 'discard'); i++) {
+    const p = [0, 1, 2, 3].find((x) => s.g.options(x).length);
+    const o = s.g.options(p);
+    s.g.act(p, s.g.phase === 'claim' ? { type: 'pass' } : o.find((x) => x.type === 'draw') || o[o.length - 1]);
+  }
+  assert.ok(s.g.options(1).some((o) => o.type === 'kong' && o.kind === T('5m')[0]));
+  s.g.act(1, { type: 'kong', kind: T('5m')[0] });
+  assert.equal(s.g.melds[1][0].tiles.length, 4);
+  assert.deepEqual([s.g.phase, s.g.fromBack], ['draw', true]);
+});
+
+test('xiao xiang gong: wrong end or no draw means that hand cannot win', () => {
+  const ready = () => {
+    const s = setup(1, 'E E E 1m 1m 1m 2m 3m 4m 5m 5m 5m 9m', 'E');
+    s.throwIt();
+    s.g.act(1, { type: 'kong', kind: T('E')[0] });
+    s.g.wall[0] = s.g.wall[s.g.wall.length - 1] = T('9m')[0]; // both ends would complete the hand
+    return s;
+  };
+  const right = ready();
+  right.g.act(1, { type: 'draw', end: 'back' });
+  assert.ok(right.types().includes('win'));
+  const wrong = ready();
+  wrong.g.act(1, { type: 'draw', end: 'front' });
+  assert.ok(!wrong.types().includes('win'));
+  const forgot = ready();
+  forgot.g.act(1, { type: 'discard', kind: T('5m')[0] });
+  assert.equal(forgot.g.hands[1].length, 9); // one short
+  assert.equal(forgot.g.broken[1], true);
+  assert.ok(!forgot.g.claimOptions(1, 0, T('9m')[0]).some((o) => o.type === 'win'));
+  forgot.g.startHand();
+  assert.equal(forgot.g.broken[1], false);
+});
+
+test('shi san yao is 150, and self draw adds 9', () => {
+  const s = setup(0, '1m 9m 1p 9p 1s 9s E S W N R G Wh', 'E');
+  pay(s.g, 'S S W W');
+  s.g.act(0, { type: 'win' });
+  assert.equal(s.g.result.total, 159);
+});
+
+test('East rolls: a 6 breaks the wall on the right, after 6 stacks', () => {
+  const g = new Game(names, rng(1));
+  assert.deepEqual(g.options(1), []);
+  g.rng = () => 0.4; // 3 and 3
+  g.act(0, { type: 'roll' });
+  assert.deepEqual(g.dice, [3, 3]);
+  assert.equal(g.breakAt, 3 * 17 + 6); // stacks 51 to 67 are the right-hand wall
+  assert.deepEqual(g.hands.map((h) => h.length), [13, 13, 13, 13]);
+  assert.equal(g.wall.length, 83);
+});
+
+test('East stays on a win or tie, else moves right; 16 rounds; ties add 3', () => {
+  const g = new Game(names, rng(1));
+  const end = (winner) => { g.phase = 'over'; g.result = { winner }; };
+  end(0); g.nextHand(); assert.deepEqual([g.dealer, g.round], [0, 1]);
+  end(null); g.nextHand(); end(null); g.nextHand();
+  assert.deepEqual([g.dealer, g.round, g.ties], [0, 1, 2]);
+  end(3); g.nextHand(); assert.deepEqual([g.dealer, g.round, g.ties], [1, 2, 0]);
+  while (g.round < 16) { end((g.dealer + 2) % 4); g.nextHand(); }
+  assert.equal(g.dealer, 3);
+  end(3); assert.equal(g.finished(), false);
+  end(0); assert.equal(g.finished(), true);
+  assert.throws(() => g.nextHand());
+  const s = setup(0, '1m 9m 1p 9p 1s 9s E S W N R G Wh', 'E');
+  pay(s.g, 'S S W W');
+  s.g.ties = 2;
+  s.g.act(0, { type: 'win' });
+  assert.equal(s.g.result.total, 165);
+});
+
+test('edited points count from the next win', () => {
+  const s = setup(0, '1m 1m 4m 4m 9p 9p 2s 2s E E R R G', 'G');
+  pay(s.g, '1m 5p S S');
+  Object.assign(s.g.points, { base: 20, selfDraw: 0, sevenPairs: 10, bonusEach: 5 });
+  s.g.act(0, { type: 'win' });
+  assert.equal(s.g.result.total, 40);
+  assert.equal(new Game(names, rng(1)).points.base, 15); // other games keep their own
+});
+
+test('win beats pong, pong beats eating', () => {
+  const s = setup(1, '3m 4m 6p 6p E E R R 1s 2s 8s 9s 9s', '5m');
+  s.g.hands[2] = T('5m 5m 1p 4p 7p 1s 4s 7s E S W N R');
+  s.g.hands[3] = T('6m 7m 1m 2m 3m 1m 2m 3m 7m 8m 9m G G');
+  s.throwIt();
+  s.g.act(1, { type: 'chow', use: T('3m 4m') });
+  s.g.act(2, { type: 'pong' });
+  s.g.act(3, { type: 'win' });
+  assert.equal(s.g.result.winner, 3);
+});
+
+for (const seed of [7, 8, 9]) test('100 full bot hands stay legal, seed ' + seed, () => {
+  const random = rng(seed);
+  let g = new Game(names, random);
+  const seen = { win: 0, draw: 0, self: 0, pairs: 0, suit: 0, chow: 0, pong: 0, kong: 0 };
+  for (let h = 0; h < 100; h++) {
+    let guard = 0;
+    while (g.phase !== 'over') {
+      assert.ok(guard++ < 1000);
+      const seat = [0, 1, 2, 3].find((s) => g.options(s).length);
+      g.act(seat, botMove(g.view(seat)));
+      const all = [...g.wall, ...g.hands.flat(), ...g.ponds.flat(), ...g.melds.flat().flatMap((m) => m.tiles), ...(g.drawn !== null ? [g.drawn] : []), ...(g.result && g.result.bonus ? g.result.bonus.map((b) => b.kind) : [])];
+      assert.equal(all.length, 136);
+      g.melds.forEach((ms, s) => {
+        ms.forEach((m) => { if (m.type === 'chow') assert.equal(Math.floor(m.tiles[0] / 9), g.locks[s]); });
+        if (g.phase !== 'roll') assert.equal(g.hands[s].length + ms.length * 3, g.phase === 'discard' && s === g.turn && g.drawn === null ? 14 : 13);
+      });
+    }
+    g.melds.flat().forEach((m) => seen[m.type]++);
+    const r = g.result;
+    if (r.winner === null) seen.draw++;
+    else {
+      const lock = g.locks[r.winner];
+      if (lock !== null) {
+        seen.lockedWin = (seen.lockedWin || 0) + 1;
+        for (const k of [...r.hand, r.winTile, ...r.melds.flatMap((m) => m.tiles)]) assert.ok(k >= 27 || Math.floor(k / 9) === lock);
+      }
+      const every = [...r.hand, r.winTile, ...r.melds.flatMap((m) => m.tiles)].filter((k) => k < 27).map((k) => Math.floor(k / 9));
+      const allPongs = r.lines[0].label.includes('pong');
+      if (allPongs) seen.allPongs = (seen.allPongs || 0) + 1;
+      if (new Set(every).size > 1) assert.ok(allPongs || r.lines.some((l) => l.label === '7 pairs' || l.label === 'Shi san yao'));
+      seen.win++;
+      assert.ok(!r.broken.includes(true)); if (r.selfDraw) seen.self++; if (r.lines.some((l) => l.label === '7 pairs')) seen.pairs++; if (r.lines.some((l) => l.label.startsWith('Qing'))) seen.suit++; }
+    assert.equal(g.scores.reduce((a, b) => a + b), 0);
+    const winner = r.winner, dealer = g.dealer;
+    if (g.finished()) { seen.games = (seen.games || 0) + 1; g = new Game(names, random); continue; }
+    g.nextHand();
+    assert.equal(g.dealer, winner === null || winner === dealer ? dealer : (dealer + 1) % 4);
+  }
+  console.log(JSON.stringify(seen));
+});

@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mahjong</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700&family=Noto+Sans+SC:wght@700&display=swap">
+<link rel="stylesheet" href="style.css?v=10">
+</head>
+<body>
+<main id="stage">
+  <section id="home">
+    <div id="home-art" aria-hidden="true"></div>
+    <form id="start">
+      <h1>Mahjong</h1>
+      <p>Four seats. You against 3 bots.</p>
+      <label>Your name<input id="name" type="text" maxlength="12" autocomplete="nickname" placeholder="Type your name"></label>
+      <button class="btn yellow" type="submit">Play with 3 bots</button>
+      <button class="btn" type="button" data-rules>Rules</button>
+      <button class="btn" type="button" data-points>Edit points</button>
+      <p id="trouble" role="alert" hidden>The 3D table could not load. Check your internet connection, then reload the page.</p>
+      <p class="small">Rooms for friends are not built yet.</p>
+    </form>
+  </section>
+  <section id="game" hidden>
+    <canvas id="table"></canvas>
+    <div id="call" aria-live="assertive" hidden></div>
+    <div id="players"></div>
+    <div id="info"></div>
+    <div id="menu">
+      <button class="btn small-btn" type="button" id="voice"></button>
+      <button class="btn small-btn" type="button" id="full">Full screen</button>
+      <button class="btn small-btn" type="button" data-points>Points</button>
+      <button class="btn small-btn" type="button" data-rules>Rules</button>
+      <button class="btn small-btn" type="button" id="leave">Leave</button>
+    </div>
+    <div id="bar" aria-live="polite"></div>
+    <div id="clock" role="timer" aria-label="Seconds left" hidden></div>
+    <div id="keys"></div>
+    <div id="result" hidden></div>
+  </section>
+</main>
+<p id="rotate">Turn your phone sideways to play.</p>
+<dialog id="rules" aria-labelledby="rules-title"></dialog>
+<dialog id="points" aria-labelledby="points-title"></dialog>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="engine.js?v=10"></script>
+<script src="draw.js?v=10"></script>
+<script src="table3d.js?v=10"></script>
+<script src="app.js?v=10"></script>
+</body>
+</html>

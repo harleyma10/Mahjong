@@ -1,0 +1,9 @@
+# Reference pictures and old mockups stay on this computer
+/*.png
+/*.avif
+/screenshots/
+node_modules/
+.wrangler/
+.env*
+.dev.vars
+.claude/settings.local.json

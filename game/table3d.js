@@ -1,0 +1,522 @@
+// The 3D table. It gets a view of the game and moves tiles to match it.
+// Each side is laid out from its owner's chair: u = right, h = up, v = toward the chair. Side 0 is you, then right, across, left.
+(function () {
+  'use strict';
+  const W = 0.96, H = 1.3, D = 0.8, STEP = 0.98;
+  const LAYER = 0.81;
+  const YELLOW = 0xf2c14e;
+
+  window.Table3D = function (canvas, handlers) {
+    const T = THREE;
+    const calm = matchMedia('(prefers-reduced-motion: reduce)');
+    const renderer = new T.WebGLRenderer({ canvas, antialias: true });
+    renderer.outputEncoding = T.sRGBEncoding;
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = T.PCFSoftShadowMap;
+    const scene = new T.Scene();
+    const color = (c) => new T.Color(c).convertSRGBToLinear();
+    scene.background = color('#5e0d0a');
+    const camera = new T.PerspectiveCamera(36, 1, 1, 200);
+
+    // ---------- room and table ----------
+    scene.add(new T.HemisphereLight(0xffffff, 0x55604a, 0.6));
+    const sun = new T.DirectionalLight(0xfff1dc, 0.5);
+    sun.position.set(-9, 26, 6);
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(2048, 2048);
+    Object.assign(sun.shadow.camera, { left: -17, right: 17, top: 17, bottom: -17, near: 5, far: 50 });
+    sun.shadow.bias = -0.0006;
+    sun.shadow.normalBias = 0.03;
+    scene.add(sun);
+
+    const texture = (w, h, draw) => {
+      const c = document.createElement('canvas');
+      c.width = w; c.height = h;
+      draw(c.getContext('2d'), w, h);
+      const t = new T.CanvasTexture(c);
+      t.encoding = T.sRGBEncoding;
+      t.anisotropy = renderer.capabilities.getMaxAnisotropy();
+      return t;
+    };
+    const speckle = (base, light, dark, n) => (g, w, h) => {
+      g.fillStyle = base; g.fillRect(0, 0, w, h);
+      for (let i = 0; i < n; i++) { g.fillStyle = i % 2 ? light : dark; g.fillRect(Math.random() * w, Math.random() * h, 2, 2); }
+    };
+    const felt = texture(512, 512, speckle('#1f7a39', 'rgba(255,255,255,.05)', 'rgba(0,0,0,.07)', 26000));
+    felt.wrapS = felt.wrapT = T.RepeatWrapping;
+    felt.repeat.set(4, 4);
+    const wood = texture(512, 64, (g, w, h) => {
+      g.fillStyle = '#5a2c16'; g.fillRect(0, 0, w, h);
+      for (let i = 0; i < 90; i++) { g.fillStyle = i % 2 ? 'rgba(255,190,120,.06)' : 'rgba(0,0,0,.1)'; g.fillRect(0, Math.random() * h, w, 1 + Math.random() * 2); }
+    });
+    const box = (w, h, d, mat, x, y, z) => {
+      const m = new T.Mesh(new T.BoxGeometry(w, h, d), mat);
+      m.position.set(x, y, z);
+      m.receiveShadow = true;
+      scene.add(m);
+      return m;
+    };
+    const EDGE = 12.3;
+    box(EDGE * 2, 1, EDGE * 2, new T.MeshStandardMaterial({ map: felt, roughness: 1 }), 0, -0.5, 0);
+    const woodMat = new T.MeshStandardMaterial({ map: wood, roughness: 0.45 });
+    for (const s of [-1, 1]) {
+      box(EDGE * 2 + 1.8, 1.5, 0.9, woodMat, 0, -0.45, s * (EDGE + 0.45)).castShadow = true;
+      const side = box(EDGE * 2, 1.5, 0.9, woodMat, s * (EDGE + 0.45), -0.45, 0);
+      side.rotation.y = Math.PI / 2;
+      side.castShadow = true;
+    }
+    const floor = new T.Mesh(new T.PlaneGeometry(160, 160), new T.MeshStandardMaterial({ color: color('#8a1611'), roughness: 1 }));
+    floor.rotation.x = -Math.PI / 2;
+    floor.position.y = -7;
+    scene.add(floor);
+
+    // ---------- center console ----------
+    const dial = document.createElement('canvas');
+    dial.width = dial.height = 512;
+    const dialTex = new T.CanvasTexture(dial);
+    dialTex.encoding = T.sRGBEncoding;
+    const shell = new T.MeshStandardMaterial({ color: color('#171c14'), roughness: 0.5 });
+    const console3 = box(4.3, 0.4, 4.3, [shell, shell, new T.MeshStandardMaterial({ map: dialTex, roughness: 0.6 }), shell, shell, shell], 0, 0.2, 0);
+    console3.castShadow = true;
+    function drawDial(view) {
+      const g = dial.getContext('2d');
+      g.fillStyle = '#23291f'; g.fillRect(0, 0, 512, 512);
+      g.textAlign = 'center'; g.textBaseline = 'middle';
+      for (let side = 0; side < 4; side++) {
+        const seat = (view.me + side) % 4, on = view.turn === seat && view.phase !== 'over';
+        g.save();
+        g.translate(256, 256); g.rotate(-side * Math.PI / 2);
+        g.fillStyle = on ? '#f2c14e' : '#39422f'; g.fillRect(-130, 158, 260, 82);
+        g.fillStyle = on ? '#16242b' : '#f8f8f3'; g.font = "700 62px 'Noto Sans SC', 'Microsoft YaHei', sans-serif";
+        g.fillText(Draw.WINDS[view.seats[seat].wind], 0, 201);
+        g.restore();
+      }
+      g.fillStyle = '#f8f8f3'; g.font = '700 130px Outfit, sans-serif'; g.fillText(view.wallCount, 256, 242);
+      g.fillStyle = '#d3e6d3'; g.font = '500 38px Outfit, sans-serif'; g.fillText('tiles left', 256, 326);
+      dialTex.needsUpdate = true;
+    }
+
+    // ---------- tiles ----------
+    function slab(z0, z1, hex) {
+      const b = 0.06, r = 0.1, w = W / 2 - b, h = H / 2 - b;
+      const s = new T.Shape();
+      s.moveTo(-w + r, -h); s.lineTo(w - r, -h); s.quadraticCurveTo(w, -h, w, -h + r); s.lineTo(w, h - r); s.quadraticCurveTo(w, h, w - r, h);
+      s.lineTo(-w + r, h); s.quadraticCurveTo(-w, h, -w, h - r); s.lineTo(-w, -h + r); s.quadraticCurveTo(-w, -h, -w + r, -h);
+      const g = new T.ExtrudeGeometry(s, { depth: z1 - z0 - 2 * b, bevelEnabled: true, bevelSize: b, bevelThickness: b, bevelSegments: 3, curveSegments: 4 });
+      g.translate(0, 0, z0 + b);
+      const c = color(hex);
+      const n = g.attributes.position.count, colors = new Float32Array(n * 3);
+      for (let i = 0; i < n; i++) c.toArray(colors, i * 3);
+      return { position: g.attributes.position.array, normal: g.attributes.normal.array, color: colors };
+    }
+    const halves = [slab(-D / 2, -D / 2 + 0.3, '#4b9a24'), slab(-D / 2 + 0.28, D / 2, '#f5f4ea')];
+    const tileGeo = new T.BufferGeometry();
+    for (const name of ['position', 'normal', 'color']) {
+      const a = new Float32Array(halves[0][name].length + halves[1][name].length);
+      a.set(halves[0][name]); a.set(halves[1][name], halves[0][name].length);
+      tileGeo.setAttribute(name, new T.BufferAttribute(a, 3));
+    }
+    const tileMat = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.32 });
+    const faceGeo = new T.PlaneGeometry(W * 0.9, H * 0.92);
+    const faceTex = Array.from({ length: 34 }, (_, k) => texture(240, 324, (g, w, h) => Draw.paint(k, g, w, h)));
+    const faceMat = faceTex.map((map) => new T.MeshStandardMaterial({ map, transparent: true, roughness: 0.4, polygonOffset: true, polygonOffsetFactor: -2 }));
+    if (document.fonts) {
+      Promise.all([document.fonts.load("700 40px 'Noto Sans SC'", '東南西北中發萬一二三四五六七八九'), document.fonts.load('700 40px Outfit', '0123456789')]).then(() => {
+        faceTex.forEach((t, k) => { Draw.paint(k, t.image.getContext('2d'), t.image.width, t.image.height); t.needsUpdate = true; });
+        if (lastView) drawDial(lastView);
+        wake();
+      }).catch(() => {});
+    }
+    const tiles = Array.from({ length: 136 }, () => {
+      const mesh = new T.Mesh(tileGeo, tileMat);
+      mesh.castShadow = mesh.receiveShadow = true;
+      const face = new T.Mesh(faceGeo, faceMat[0]);
+      face.position.z = D / 2 + 0.004;
+      face.visible = false;
+      mesh.add(face);
+      mesh.visible = false;
+      scene.add(mesh);
+      return { mesh, face, key: null, kind: null, move: null };
+    });
+
+    const halo = () => {
+      const m = new T.Mesh(new T.BoxGeometry(W + 0.16, H + 0.16, D + 0.1), new T.MeshBasicMaterial({ color: color(YELLOW), transparent: true, side: T.BackSide, depthWrite: false }));
+      m.visible = false;
+      scene.add(m);
+      return m;
+    };
+    const lastHalo = halo(), pickHalo = halo();
+
+    // ---------- dice ----------
+    const pips = { 1: [[0, 0]], 2: [[-1, -1], [1, 1]], 3: [[-1, -1], [0, 0], [1, 1]], 4: [[-1, -1], [1, -1], [-1, 1], [1, 1]], 5: [[-1, -1], [1, -1], [0, 0], [-1, 1], [1, 1]], 6: [[-1, -1], [-1, 0], [-1, 1], [1, -1], [1, 0], [1, 1]] };
+    const dieFace = (n) => new T.MeshStandardMaterial({ roughness: 0.35, map: texture(128, 128, (g) => {
+      g.fillStyle = '#f8f8f3'; g.fillRect(0, 0, 128, 128);
+      g.fillStyle = n === 1 || n === 4 ? '#b3201a' : '#16242b';
+      for (const [x, y] of pips[n]) { g.beginPath(); g.arc(64 + x * 32, 64 + y * 32, n === 1 ? 20 : 13, 0, 7); g.fill(); }
+    }) });
+    const dieMats = [3, 4, 1, 6, 2, 5].map(dieFace);
+    const UP = { 1: [0, 0, 0], 6: [Math.PI, 0, 0], 2: [-Math.PI / 2, 0, 0], 5: [Math.PI / 2, 0, 0], 3: [0, 0, Math.PI / 2], 4: [0, 0, -Math.PI / 2] };
+    const dice = [0, 1].map(() => {
+      const mesh = new T.Mesh(new T.BoxGeometry(1, 1, 1), dieMats);
+      mesh.castShadow = true;
+      mesh.visible = false;
+      scene.add(mesh);
+      return { mesh, roll: null };
+    });
+    // Thrown from East's side, landing in front of the center.
+    function rollDice(values, side) {
+      dice.forEach((d, i) => {
+        const turn = new T.Quaternion().setFromAxisAngle(Y, 0.35 - i * 0.8);
+        d.end = { pos: place(side, i ? 0.95 : -0.85, 0.5, i ? 4.3 : 4.8, STAND).pos, quat: turn.multiply(new T.Quaternion().setFromEuler(new T.Euler(...UP[values[i]]))) };
+        d.from = place(side, i ? 2.6 : 1.2, 3, 10, STAND).pos;
+        d.axis = new T.Vector3(1, 0.4 + i, 0.7 - i).normalize();
+        d.mesh.visible = true;
+        d.roll = calm.matches || document.hidden || handlers.instant ? null : performance.now() + i * 70;
+        d.mesh.position.copy(d.end.pos); d.mesh.quaternion.copy(d.end.quat);
+      });
+      wake();
+    }
+
+    // ---------- where everything goes ----------
+    const Y = new T.Vector3(0, 1, 0), X = new T.Vector3(1, 0, 0);
+    const turnTo = [0, 1, 2, 3].map((s) => new T.Quaternion().setFromAxisAngle(Y, s * Math.PI / 2));
+    const tilt = (a) => new T.Quaternion().setFromAxisAngle(X, a);
+    const FACE_UP = tilt(-Math.PI / 2), FACE_DOWN = tilt(Math.PI / 2), STAND = tilt(0);
+    const place = (side, u, h, v, pose, scale = 1) => ({ pos: new T.Vector3(u, h, v).applyQuaternion(turnTo[side]), quat: turnTo[side].clone().multiply(pose), scale });
+
+    // The four walls form one ring of 68 stacks. Slot 0 is the first tile taken in the deal.
+    function wallSpot(slot, breakAt) {
+      const stack = (Math.floor(slot / 2) + breakAt) % 68, seat = (4 - Math.floor(stack / 17)) % 4;
+      const side = (seat - (lastView ? lastView.me : 0) + 4) % 4;
+      return place(side, 6.72 - (stack % 17) * STEP, slot % 2 ? LAYER / 2 : LAYER * 1.5, 8, FACE_DOWN);
+    }
+    function wallSlots(view) {
+      const back = [];
+      for (let i = 0; i < view.backTaken; i++) back.push(134 - 2 * Math.floor(i / 2) + (i % 2));
+      const gone = new Set(back), left = [];
+      for (let s = 0; s < 136; s++) if (!gone.has(s)) left.push(s);
+      const slots = left.slice(left.length - view.wallCount);
+      const last = slots[slots.length - 1];
+      // From the back you take the top tile of the last stack first.
+      return { slots, front: slots[0], back: last % 2 && slots.includes(last - 1) ? last - 1 : last };
+    }
+
+    const HAND_Y = 1.6, HAND_V = 13.1;
+    let handPose = STAND;
+    const handScale = 1.45;
+    let slots0 = { x: 0, step: 1 }; // where your first tile stands, and the distance to the next
+    function layout(view, showcase) {
+      const out = new Map();
+      const { slots } = wallSlots(view);
+      for (const s of slots) out.set('w' + s, { ...wallSpot(s, view.breakAt), kind: null });
+      view.seats.forEach((seat, s) => {
+        const side = (s - view.me + 4) % 4;
+        seat.pond.forEach((kind, i) => {
+          const key = `p${s}:${i}`;
+          if (showcase && view.last && view.last.from === s && i === seat.pond.length - 1) return out.set(key, { pos: showSpot.clone(), quat: camera.quaternion.clone(), scale: showScale, kind, show: true });
+          const line = Math.min(Math.floor(i / 7), 2);
+          out.set(key, { ...place(side, (i - line * 7 - 2.05) * (W + 0.05), D / 2, 2.95 + line * (H + 0.04), FACE_UP), kind });
+        });
+        if (side === 0) return;
+        const open = view.result && view.result.winner === s ? view.result : null;
+        const total = seat.count + (seat.hasDrawn ? 1.3 : 0);
+        const meldWidth = seat.melds.length * (3 * W + 0.25);
+        let u = -(total * STEP + meldWidth + 0.3) / 2 + STEP / 2;
+        for (let i = 0; i < seat.count + (seat.hasDrawn ? 1 : 0); i++) {
+          if (i === seat.count) u += 0.3 * STEP;
+          const kind = open ? (i < seat.count ? open.hand[i] : open.winTile) : null;
+          out.set(`h${s}:${i}`, open ? { ...place(side, u, D / 2, 10.4, FACE_UP), kind } : { ...place(side, u, H / 2, 10.5, STAND), kind });
+          u += STEP;
+        }
+        u += 0.3;
+        seat.melds.forEach((m, mi) => {
+          m.tiles.forEach((kind, ti) => out.set(`m${s}:${mi}:${ti}`, { ...place(side, u + (ti === 3 ? 1 : ti) * W, ti === 3 ? D * 1.5 : D / 2, 10.4, FACE_UP), kind }));
+          u += 3 * W + 0.25;
+        });
+      });
+      // Your own hand, tilted toward you.
+      const mine = view.seats[view.me], n = view.mine.length, small = 0.78;
+      const width = n * STEP + (view.gap ? 0.4 : 0) + mine.melds.reduce((x, m) => x + (m.tiles.length * W + 0.3) * small, 0);
+      const k = Math.min(handScale, 22.5 / width);
+      let u = (-width / 2 + STEP / 2) * k;
+      slots0 = { x: u, step: STEP * k };
+      view.mine.forEach(({ id, kind }, i) => {
+        if (view.gap && i === n - 1) u += 0.4 * k;
+        out.set('me:' + id, { ...place(0, u, HAND_Y, HAND_V, handPose, k), kind, mine: true });
+        u += STEP * k;
+      });
+      mine.melds.forEach((m, mi) => {
+        u += 0.3 * small * k;
+        m.tiles.forEach((kind, ti) => { out.set(`m${view.me}:${mi}:${ti}`, { ...place(0, u - 0.1 * k, HAND_Y - 0.12, HAND_V, handPose, k * small), kind }); u += W * small * k; });
+      });
+      return out;
+    }
+
+    // ---------- moving tiles ----------
+    let lastView = null, frame = 0, picked = null, hovered = null, drag = null;
+    let ends = {}; // the two wall tiles you could take: { front, back }
+    const showSpot = new T.Vector3(), centerDir = new T.Vector3();
+    let showScale = 2.4;
+
+    function send(tile, to, delay, quick) {
+      const { mesh } = tile;
+      tile.to = to;
+      if (calm.matches || document.hidden || handlers.instant) {
+        mesh.position.copy(to.pos); mesh.quaternion.copy(to.quat); mesh.scale.setScalar(to.scale);
+        tile.move = null;
+        return;
+      }
+      const from = { pos: mesh.position.clone(), quat: mesh.quaternion.clone(), scale: mesh.scale.x };
+      const far = from.pos.distanceTo(to.pos);
+      if (far < 0.001 && from.quat.angleTo(to.quat) < 0.001 && Math.abs(from.scale - to.scale) < 0.001) { tile.move = null; return; }
+      tile.move = { from, to, start: performance.now() + delay, time: quick ? 130 : Math.min(480, 220 + far * 22), lift: quick || to.show ? 0 : Math.min(2.4, far * 0.16) };
+    }
+    function show(tile, kind) {
+      tile.kind = kind;
+      tile.face.visible = kind !== null;
+      if (kind !== null) tile.face.material = faceMat[kind];
+    }
+
+    // Tiles that keep their place keep their mesh. Whatever left one spot flies to the spot that opened up.
+    function sync(view, { showcase = false, deal = false, fresh = false } = {}) {
+      lastView = view;
+      if (view.last || fresh) dice.forEach((d) => { d.mesh.visible = false; d.roll = null; });
+      if (fresh) {
+        // Everything goes back into four full walls.
+        tiles.forEach((t, i) => {
+          const spot = wallSpot(i, view.breakAt);
+          if (!t.mesh.visible) { t.mesh.position.copy(spot.pos); t.mesh.quaternion.copy(spot.quat); t.mesh.scale.setScalar(1); t.mesh.visible = true; }
+          t.key = 'w' + i;
+        });
+      }
+      if (deal) {
+        tiles.forEach((t, i) => {
+          t.key = 'w' + i;
+          show(t, null);
+          const spot = wallSpot(i, view.breakAt);
+          t.mesh.position.copy(spot.pos); t.mesh.quaternion.copy(spot.quat); t.mesh.scale.setScalar(1);
+          t.mesh.visible = true; t.move = null; t.to = spot;
+        });
+      }
+      const target = layout(view, showcase);
+      const free = [];
+      const waiting = new Map(target);
+      const dealt = new Map();
+      if (deal) {
+        // Four at a time, starting with East, then one each and East's extra tile.
+        for (let i = 0; i < 4; i++) {
+          const seat = (view.dealer + i) % 4;
+          const spots = [0, 1, 2].flatMap((r) => [0, 1, 2, 3].map((j) => r * 16 + i * 4 + j)).concat(48 + i, i ? [] : 52);
+          const keys = seat === view.me ? view.mine.map((m) => 'me:' + m.id) : spots.map((_, j) => `h${seat}:${j}`);
+          spots.forEach((slot, j) => dealt.set('w' + slot, { key: keys[j], delay: (slot < 48 ? Math.floor(slot / 4) : slot - 36) * 115 }));
+        }
+      }
+      for (const t of tiles) {
+        const d = dealt.get(t.key);
+        if (d) { t.next = d.key; t.delay = d.delay; waiting.delete(d.key); } else if (t.key !== null && waiting.has(t.key)) { t.next = t.key; waiting.delete(t.key); } else free.push(t);
+      }
+      for (const exact of [true, false]) {
+        for (const [key, to] of waiting) {
+          const i = free.findIndex((t) => t.mesh.visible && (!exact || (to.kind !== null && t.kind === to.kind)));
+          if (i < 0) continue;
+          free.splice(i, 1)[0].next = key;
+          waiting.delete(key);
+        }
+      }
+      for (const key of waiting.keys()) if (free.length) { const t = free.pop(); t.next = key; t.mesh.visible = true; }
+      free.forEach((t) => { t.key = null; t.mesh.visible = false; });
+      for (const t of tiles) {
+        if (free.includes(t)) continue;
+        const to = target.get(t.next), moved = t.key !== t.next;
+        t.key = t.next;
+        show(t, to.kind);
+        // A tile you are holding stays in your fingers while the others play on.
+        if (drag && drag.t === t && !moved) t.to = to;
+        else {
+          if (drag && drag.t === t) drag = null;
+          send(t, to, deal && moved ? t.delay || 0 : 0);
+        }
+      }
+      if (drag && !drag.t.key) drag = null;
+      picked = hovered = null;
+      const myDraw = view.options.some((o) => o.type === 'draw');
+      const w = wallSlots(view);
+      ends = myDraw ? { front: 'w' + w.front, back: 'w' + w.back } : {};
+      drawDial(view);
+      wake();
+    }
+
+    const byKey = (key) => tiles.find((t) => t.key === key);
+    const ease = (x) => 1 - (1 - x) ** 3;
+    function tick(now) {
+      frame = 0;
+      let busy = false;
+      for (const t of tiles) {
+        const m = t.move;
+        if (!m) continue;
+        const x = Math.max(0, Math.min(1, (now - m.start) / m.time)), e = ease(x);
+        t.mesh.position.lerpVectors(m.from.pos, m.to.pos, e);
+        t.mesh.position.y += Math.sin(Math.PI * e) * m.lift;
+        T.Quaternion.slerp(m.from.quat, m.to.quat, t.mesh.quaternion, e);
+        t.mesh.scale.setScalar(m.from.scale + (m.to.scale - m.from.scale) * e);
+        if (x >= 1) t.move = null; else busy = true;
+      }
+      for (const d of dice) {
+        if (!d.roll) continue;
+        const x = Math.max(0, Math.min(1, (now - d.roll) / 950)), e = ease(x);
+        d.mesh.position.lerpVectors(d.from, d.end.pos, e);
+        d.mesh.position.y += Math.abs(Math.cos(x * Math.PI * 2.5)) * 1.8 * (1 - x);
+        d.mesh.quaternion.copy(d.end.quat).premultiply(new T.Quaternion().setFromAxisAngle(d.axis, (1 - e) * 13));
+        if (x >= 1) d.roll = null; else busy = true;
+      }
+      const stick = (h, t) => {
+        h.visible = !!t;
+        if (t) { h.position.copy(t.mesh.position); h.quaternion.copy(t.mesh.quaternion); h.scale.setScalar(t.mesh.scale.x); }
+      };
+      const v = lastView, thrown = v && v.last && byKey(`p${v.last.from}:${v.seats[v.last.from].pond.length - 1}`);
+      stick(lastHalo, thrown && !thrown.to.show ? thrown : null);
+      stick(pickHalo, picked);
+      renderer.render(scene, camera);
+      if (busy) wake();
+    }
+    function wake() { if (!frame) frame = requestAnimationFrame(tick); }
+
+    // ---------- mouse and touch ----------
+    const ray = new T.Raycaster(), mouse = new T.Vector2(), plane = new T.Plane();
+    const aim = (e) => {
+      const r = canvas.getBoundingClientRect();
+      mouse.set(((e.clientX - r.left) / r.width) * 2 - 1, 1 - ((e.clientY - r.top) / r.height) * 2);
+      ray.setFromCamera(mouse, camera);
+    };
+    const screenOf = (pos) => {
+      const p = pos.clone().project(camera);
+      return { x: ((p.x + 1) / 2) * canvas.clientWidth, y: ((1 - p.y) / 2) * canvas.clientHeight };
+    };
+    function hit(e) {
+      aim(e);
+      const r = canvas.getBoundingClientRect();
+      let near = Math.max(26, canvas.clientHeight * 0.04), end = null;
+      for (const key of Object.values(ends)) {
+        const t = byKey(key), p = screenOf(t.mesh.position), d = Math.hypot(e.clientX - r.left - p.x, e.clientY - r.top - p.y);
+        if (d < near) { near = d; end = t; }
+      }
+      if (end) return end;
+      if (!lastView || lastView.phase === 'over') return null;
+      const mine = tiles.filter((t) => t.key && t.key.startsWith('me:'));
+      const found = ray.intersectObjects(mine.map((t) => t.mesh))[0];
+      return found ? mine.find((t) => t.mesh === found.object) : null;
+    }
+    const raise = (t, up) => send(t, { ...t.to, pos: t.to.home || t.to.pos }, 0, true) || (up && lift(t));
+    function lift(t) {
+      const home = t.to.home || t.to.pos;
+      const upDir = new T.Vector3(0, 1, 0).applyQuaternion(t.to.quat).multiplyScalar(0.34);
+      send(t, { ...t.to, home, pos: home.clone().add(upDir) }, 0, true);
+    }
+    function setHover(t) {
+      if (hovered === t) return;
+      if (hovered && hovered !== picked) raise(hovered, false);
+      hovered = t;
+      if (t && t !== picked && t.to.mine) lift(t);
+      wake();
+    }
+    function pick(key) {
+      const t = key ? byKey(key) : null;
+      if (picked === t) return;
+      if (picked) raise(picked, false);
+      picked = t;
+      if (t) lift(t);
+      wake();
+    }
+
+    canvas.addEventListener('pointerdown', (e) => {
+      if (e.button) return;
+      const t = hit(e);
+      if (!t) return;
+      canvas.setPointerCapture(e.pointerId);
+      drag = { t, x: e.clientX, y: e.clientY, moved: false, wall: t.key === ends.front ? 'front' : t.key === ends.back ? 'back' : null, offset: new T.Vector3() };
+      camera.getWorldDirection(centerDir);
+      plane.setFromNormalAndCoplanarPoint(centerDir, t.mesh.position);
+      const p = ray.ray.intersectPlane(plane, new T.Vector3());
+      if (p) drag.offset.copy(t.mesh.position).sub(p);
+    });
+    canvas.addEventListener('pointermove', (e) => {
+      if (!drag) {
+        const t = e.pointerType === 'mouse' ? hit(e) : null;
+        setHover(t);
+        canvas.style.cursor = t ? 'grab' : '';
+        return;
+      }
+      if (!drag.moved && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 8) return;
+      drag.moved = true;
+      canvas.style.cursor = 'grabbing';
+      aim(e);
+      const p = ray.ray.intersectPlane(plane, new T.Vector3());
+      if (!p) return;
+      drag.t.move = null;
+      drag.t.mesh.position.copy(p.add(drag.offset));
+      drag.t.mesh.position.y = Math.max(drag.t.mesh.position.y, 0.9);
+      if (!drag.wall && e.clientY - canvas.getBoundingClientRect().top > handTop()) makeRoom(drag.t);
+      wake();
+    });
+    const canThrow = () => lastView.options.some((o) => o.type === 'discard');
+    // Slide the other tiles over so the one you hold fits where you are pointing.
+    function makeRoom(t) {
+      const mine = lastView.mine, from = mine.findIndex((m) => 'me:' + m.id === t.key);
+      const to = Math.max(0, Math.min(mine.length - 1, Math.round((t.mesh.position.x - slots0.x) / slots0.step)));
+      if (from < 0 || from === to) return;
+      mine.splice(to, 0, mine.splice(from, 1)[0]);
+      lastView.gap = false;
+      for (const [key, spot] of layout(lastView, false)) {
+        if (!key.startsWith('me:')) continue;
+        const x = byKey(key);
+        if (x === t) x.to = spot; else send(x, spot, 0, true);
+      }
+    }
+    const handTop = () => screenOf(new T.Vector3(0, HAND_Y, HAND_V)).y - canvas.clientHeight * 0.11;
+    canvas.addEventListener('pointerup', (e) => {
+      if (!drag) return;
+      const { t, moved, wall } = drag;
+      drag = null;
+      canvas.style.cursor = '';
+      const y = e.clientY - canvas.getBoundingClientRect().top;
+      if (wall) {
+        if (!moved || y > handTop() - canvas.clientHeight * 0.06) return handlers.draw(wall);
+      } else if (!moved) {
+        if (canThrow()) return picked === t ? handlers.discard(t.key) : handlers.pick(t.key);
+      } else if (y < handTop() && canThrow()) return handlers.discard(t.key);
+      else handlers.arranged();
+      send(t, t.to, 0);
+      wake();
+    });
+    canvas.addEventListener('pointercancel', () => { if (drag) { send(drag.t, drag.t.to, 0); drag = null; wake(); } });
+    canvas.addEventListener('pointerleave', () => { if (!drag) setHover(null); });
+
+    // ---------- fit the window ----------
+    function resize() {
+      const w = canvas.clientWidth, h = canvas.clientHeight;
+      if (!w || !h) return;
+      renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
+      renderer.setSize(w, h, false);
+      camera.aspect = w / h;
+      // Narrow windows step back so the whole table still fits.
+      const back = Math.max(1, 1.62 / camera.aspect);
+      camera.position.set(0, 27 * back, 24 * back);
+      camera.lookAt(0, 0, 2.2);
+      camera.updateProjectionMatrix();
+      camera.updateMatrixWorld();
+      const slope = Math.atan2(camera.position.y - HAND_Y, camera.position.z - HAND_V);
+      handPose = tilt(-slope * 0.92);
+      camera.getWorldDirection(centerDir);
+      showSpot.set(0, 0.4, 0).addScaledVector(centerDir, -9);
+      if (lastView) sync(lastView, { showcase: tiles.some((t) => t.to && t.to.show && t.key) });
+      if (handlers.moved) handlers.moved();
+    }
+    new ResizeObserver(resize).observe(canvas);
+    resize();
+
+    // Screen height of the top edge of your hand, so the buttons can sit just above it.
+    const handEdge = () => screenOf(new T.Vector3(0, (H / 2) * handScale, 0).applyQuaternion(handPose).add(new T.Vector3(0, HAND_Y, HAND_V))).y;
+    const endPoint = (end) => (ends[end] ? screenOf(byKey(ends[end]).to.pos) : null);
+    return { sync, pick, rollDice, screenOf, showSpot, handEdge, endPoint };
+  };
+})();

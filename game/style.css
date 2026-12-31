@@ -1,0 +1,103 @@
+:root { --green: #1a5c2e; --dark: #14190f; --ivory: #f8f8f3; --red: #b3201a; --yellow: #f2c14e; --soft: #d3e6d3; }
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: #5e0d0a; color: var(--ivory); font-family: Outfit, 'Noto Sans SC', 'Microsoft YaHei', 'PingFang SC', sans-serif; }
+[hidden] { display: none !important; }
+#stage { position: absolute; inset: 0; overflow: hidden; }
+#stage > section { position: absolute; inset: 0; }
+button, input { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 0.25rem solid #fff; outline-offset: 2px; }
+
+.btn { min-height: 3.375rem; padding: 0 1.5rem; border-radius: 0.625rem; border: 2px solid var(--ivory); background: transparent; font-size: 1.25rem; font-weight: 600; white-space: nowrap; }
+.btn:hover { background: rgba(255, 255, 255, .14); }
+.btn.yellow { background: var(--yellow); border-color: var(--yellow); color: #16242b; }
+.btn.yellow:hover { background: #ffd56f; }
+.btn.red { background: var(--red); border-color: var(--red); color: #fff; }
+.btn.red:hover { background: #cf2d26; }
+.btn:disabled { opacity: .5; cursor: default; }
+.small-btn { min-height: 3rem; padding: 0 1rem; font-size: 1.0625rem; background: var(--dark); border-color: var(--dark); }
+
+#home { background: #8a1611; }
+#home-art { position: absolute; left: 55%; top: -3.75rem; display: flex; flex-direction: column; gap: 0.875rem; transform: rotate(-9deg); }
+#home-art div { display: flex; gap: 0.875rem; }
+#start { position: absolute; left: 5.6%; top: 0; bottom: 0; width: 27.5rem; display: flex; flex-direction: column; justify-content: center; gap: 1.375rem; }
+#start h1 { margin: 0; font-size: 5.75rem; line-height: 1; letter-spacing: -2px; }
+#start p { margin: 0; font-size: 1.375rem; color: #f6ddd6; }
+#start p.small { font-size: 1.0625rem; }
+#start label { display: flex; flex-direction: column; gap: 0.5rem; font-size: 1.0625rem; font-weight: 500; }
+#start input { height: 3.5rem; padding: 0 1.125rem; border: 0; border-radius: 0.625rem; background: var(--ivory); color: #16242b; font-size: 1.25rem; }
+
+.tile { display: block; flex: none; }
+#table { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+#info { position: absolute; left: 1.25rem; top: 1.125rem; padding: 0.625rem 1rem; border-radius: 0.625rem; background: var(--dark); font-size: 1rem; color: var(--soft); }
+#info b { display: block; font-size: 1.25rem; color: var(--ivory); }
+#menu { position: absolute; right: 1.125rem; top: 1.125rem; display: flex; gap: 0.625rem; }
+
+.player { position: absolute; width: 9.375rem; display: flex; flex-direction: column; align-items: center; gap: 0.3125rem; text-align: center; }
+.player .face { width: 3.75rem; height: 3.75rem; border-radius: 0.75rem; border: 0.25rem solid var(--ivory); display: grid; place-items: center; font-size: 1.75rem; font-weight: 700; }
+.player.on .face { border-color: var(--yellow); box-shadow: 0 0 0 0.25rem rgba(242, 193, 78, .45); }
+.player .plate { padding: 0.25rem 0.625rem; border-radius: 0.375rem; background: var(--dark); font-size: 1rem; font-weight: 600; line-height: 1.3; }
+.player .plate span { display: block; font-weight: 500; color: var(--soft); }
+.player .lock { padding: 2px 0.625rem; border-radius: 0.375rem; background: var(--yellow); color: #16242b; font-size: 0.875rem; font-weight: 600; }
+.player .shout { position: absolute; top: 0.25rem; padding: 0.375rem 1rem; border-radius: 0.625rem; background: var(--ivory); color: var(--red); font-size: 1.625rem; font-weight: 700; animation: pop .2s ease-out; }
+@keyframes pop { from { transform: scale(.7); opacity: 0; } }
+
+#bar { position: absolute; left: 0; right: 0; bottom: 6.6rem; display: flex; justify-content: center; pointer-events: none; }
+#bar > div { pointer-events: auto; display: flex; align-items: center; gap: 0.625rem; min-height: 2.6rem; padding: .25rem .25rem .25rem 1.25rem; border-radius: 0.875rem; background: var(--dark); font-size: 1.1875rem; font-weight: 600; }
+#bar > div.plain { padding-right: 1.25rem; }
+#bar .btn { min-height: 3rem; padding: 0 1.25rem; }
+#bar .eat { display: flex; align-items: center; gap: 0.5rem; padding: 0 0.625rem 0 0.875rem; }
+#bar .eat span { display: flex; gap: 2px; }
+
+#clock { position: absolute; right: 1.4rem; bottom: 8.5rem; min-width: 5rem; text-align: center; font-size: 4rem; line-height: 1; font-weight: 700; color: var(--yellow); font-variant-numeric: tabular-nums; pointer-events: none; text-shadow: 0 2px 0 rgba(0, 0, 0, .35); }
+#clock.low { color: #fff; }
+#keys button { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); border: 0; }
+#call { position: absolute; transform: translate(-50%, 0); padding: 0.5rem 1.625rem 0.75rem; border-radius: 0.875rem; background: rgba(20, 25, 15, .92); text-align: center; white-space: nowrap; pointer-events: none; font-size: 1.1875rem; color: var(--soft); animation: callout .2s ease-out; }
+@keyframes callout { from { transform: translate(-50%, 0) scale(.8); opacity: 0; } }
+#call b { display: block; font-size: 2.125rem; line-height: 1.15; color: var(--yellow); }
+
+#result { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(8, 20, 10, .72); animation: fade .25s ease-out; }
+@keyframes fade { from { opacity: 0; } }
+#result .card { width: 62.5rem; padding: 1.875rem 2.5rem; border-radius: 1.25rem; background: var(--green); display: flex; flex-direction: column; gap: 1.25rem; }
+#result h2 { margin: 0; font-size: 2.875rem; line-height: 1; color: var(--yellow); }
+#result p { margin: 0; font-size: 1.1875rem; color: var(--soft); }
+#result .tiles { display: flex; align-items: flex-end; gap: 0.875rem; }
+#result .tiles > div { display: flex; gap: 2px; }
+#result .cols { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2rem; }
+#result h3 { margin: 0 0 0.625rem; font-size: 1.1875rem; font-weight: 600; }
+#result .bonus { display: flex; gap: 0.5rem; }
+#result .bonus > div { padding: 0.1875rem; border-radius: 0.625rem; opacity: .5; }
+#result .bonus > div.hit { opacity: 1; background: var(--yellow); }
+#result .bonus + p { margin-top: 0.625rem; font-size: 1.0625rem; }
+#result dl { margin: 0; display: grid; grid-template-columns: 1fr auto; gap: 0.375rem 1rem; font-size: 1.1875rem; }
+#result dd { margin: 0; text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
+#result dl .total { padding-top: 0.375rem; border-top: 2px solid #7fa886; font-weight: 700; color: var(--yellow); }
+#result .go { display: flex; gap: 0.75rem; }
+
+#rules, #points { width: min(40rem, 92vw); max-height: 88vh; overflow: auto; padding: 1.75rem 2rem; border: 0; border-radius: 1.125rem; background: #f0f4ee; color: #16242b; }
+#rules::backdrop, #points::backdrop { background: rgba(0, 0, 0, .6); }
+#rules h2, #points h2 { margin: 0 0 0.75rem; font-size: 1.875rem; }
+#rules h3, #points h3 { margin: 1.25rem 0 0.375rem; font-size: 1.25rem; }
+#rules ul { margin: 0; padding-left: 1.25rem; font-size: 1.0625rem; line-height: 1.55; }
+#rules .btn { margin-top: 1.375rem; }
+
+#rotate { display: none; }
+@media (orientation: portrait) and (max-width: 700px) {
+  #rotate { display: block; position: fixed; left: 0; right: 0; bottom: 3.75rem; margin: 0; text-align: center; font-size: 1.25rem; font-weight: 600; }
+}
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+
+#result .final { width: 34rem; }
+#result .final dl { font-size: 1.5rem; gap: .7rem 2rem; }
+#result .final dt:first-of-type, #result .final dd:first-of-type { color: var(--yellow); font-weight: 700; }
+
+#points { width: min(32rem, 92vw); }
+#points p { margin: 0 0 1rem; font-size: 1.05rem; line-height: 1.45; }
+#points .fields { display: grid; grid-template-columns: 1fr 7rem; gap: .5rem 1rem; align-items: center; font-size: 1.1rem; }
+#points small { font-size: .95rem; color: #40504f; }
+#points input { height: 2.6rem; width: 100%; padding: 0 .7rem; border: 2px solid #7d8c85; border-radius: .5rem; background: #fff; font-weight: 600; text-align: right; }
+#points :focus-visible { outline-color: #1f5aa6; }
+#points .go { display: flex; gap: .6rem; margin-top: 1.4rem; }
+#points .btn { padding: 0 1.2rem; }
+#points .btn:not(.yellow) { border-color: #16242b; }
+#start { gap: 1rem; }
