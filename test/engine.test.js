@@ -223,6 +223,15 @@ test('edited points count from the next win', () => {
   assert.equal(new Game(names, rng(1)).points.base, 15); // other games keep their own
 });
 
+test('a pong does not wait for someone deciding to eat', () => {
+  const s = setup(1, '3m 4m 6p 6p E E R R 1s 2s 8s 9s 9s', '5m');
+  s.g.hands[2] = T('5m 5m 1p 4p 7p 1s 4s 7s E S W N R');
+  s.throwIt();
+  s.g.act(2, { type: 'pong' });
+  assert.deepEqual([s.g.turn, s.g.phase, s.g.melds[2].length], [2, 'discard', 1]);
+  assert.deepEqual(s.types(), []);
+});
+
 test('win beats pong, pong beats eating', () => {
   const s = setup(1, '3m 4m 6p 6p E E R R 1s 2s 8s 9s 9s', '5m');
   s.g.hands[2] = T('5m 5m 1p 4p 7p 1s 4s 7s E S W N R');

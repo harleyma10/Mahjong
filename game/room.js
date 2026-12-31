@@ -4,10 +4,10 @@
   'use strict';
   const { Game, botMove, POINTS } = typeof module !== 'undefined' ? require('./engine.js') : root.Mahjong;
 
-  const TURN = 10000; // time for a turn, and for thinking after Wait
+  const WAIT = 30000; // thinking time after pressing Wait. Turns themselves have no time limit.
   const BOT_NAMES = ['Ana', 'Leo', 'Ming', 'Jun'];
-  const ONLINE = { claim: 3000, pause: 3000, bot: 800, botClaim: 1300, deal: 4700, next: 30000 };
-  const ALONE = { claim: 4000, pause: 1300, bot: 750, botClaim: 1300, deal: 4700, next: Infinity };
+  const ONLINE = { claim: 5000, pause: 5000, bot: 800, botClaim: 1300, deal: 4700, next: 30000 };
+  const ALONE = { claim: 5000, pause: 1300, bot: 750, botClaim: 1300, deal: 4700, next: Infinity };
   const INSTANT = { claim: Infinity, pause: 0, bot: 0, botClaim: 0, deal: 0, next: Infinity };
 
   function secureRandom() {
@@ -21,10 +21,10 @@
       this.io = io;
       this.rng = rng;
       this.speed = instant ? INSTANT : alone ? ALONE : ONLINE;
-      this.turnTime = instant ? Infinity : TURN;
+      this.waitTime = instant ? Infinity : WAIT;
       this.s = {
         code, alone, phase: 'lobby', seats: [null, null, null, null], host: null, points: { ...POINTS },
-        throws: 0, calls: 0, thrownAt: 0, readyAt: 0, turnKey: '', turnAt: 0, waits: {}, overAt: 0, ready: [], pausedAt: null, notice: null,
+        throws: 0, calls: 0, thrownAt: 0, readyAt: 0, turnKey: '', waits: {}, overAt: 0, ready: [], pausedAt: null, notice: null,
       };
       this.game = null;
     }
@@ -91,7 +91,7 @@
       const { s } = this;
       if (s.pausedAt === null) return;
       const gap = this.io.now() - s.pausedAt;
-      for (const k of ['thrownAt', 'readyAt', 'turnAt', 'overAt']) if (s[k]) s[k] += gap;
+      for (const k of ['thrownAt', 'readyAt', 'overAt']) if (s[k]) s[k] += gap;
       for (const k of Object.keys(s.waits)) s.waits[k] += gap;
       s.pausedAt = null;
     }
@@ -152,7 +152,7 @@
 
     wait(seat) {
       if (!this.game || this.game.phase !== 'claim' || this.s.waits[seat]) return;
-      if (this.game.options(seat).length) this.s.waits[seat] = this.io.now() + this.turnTime;
+      if (this.game.options(seat).length) this.s.waits[seat] = this.io.now() + this.waitTime;
     }
 
     playerAct(seat, a) {
@@ -231,7 +231,7 @@
       if (!this.reached(s.readyAt)) return false;
       const seat = game.turn;
       const key = [game.handNo, seat, game.phase === 'roll', s.throws, s.calls].join();
-      if (key !== s.turnKey) { s.turnKey = key; s.turnAt = this.io.now(); s.botAt = 0; }
+      if (key !== s.turnKey) { s.turnKey = key; s.botAt = 0; }
       if (this.isBot(seat)) {
         const stage = key + game.phase;
         if (s.botStage !== stage) { s.botStage = stage; s.botAt = this.io.now() + speed.bot * (game.phase === 'draw' ? 0.4 : 1); }
@@ -239,18 +239,7 @@
         this.act(seat, botMove(game.view(seat)));
         return true;
       }
-      if (!this.reached(s.turnAt + this.turnTime)) return false;
-      this.timeUp(seat);
-      return true;
-    }
-
-    timeUp(seat) {
-      const { game } = this;
-      if (game.phase === 'roll') return this.act(seat, { type: 'roll' });
-      const hand = game.hands[seat];
-      // A normal turn: take a tile and throw it back. After a kong nobody takes the extra tile for you.
-      if (game.phase === 'draw' && (!game.fromBack || !hand.length)) this.act(seat, { type: 'draw', end: game.fromBack ? 'back' : 'front' });
-      this.act(seat, { type: 'discard', kind: game.drawn !== null ? game.drawn : hand[hand.length - 1] });
+      return false; // a person's turn waits for them
     }
 
     // ---------- what each player gets to see ----------
@@ -264,13 +253,11 @@
       return view;
     }
 
+    // Only deciding about a thrown tile is timed.
     msLeft(seat) {
       const { s, game } = this;
-      if (this.turnTime === Infinity) return null;
-      const now = s.pausedAt === null ? this.io.now() : s.pausedAt;
-      if (game.phase === 'claim') return game.options(seat).length && !this.isBot(seat) ? (s.waits[seat] || s.thrownAt + this.speed.claim) - now : null;
-      if (this.tileUp() || game.phase === 'over' || game.turn !== seat) return null;
-      return Math.max(s.turnAt, s.readyAt) + this.turnTime - now;
+      if (this.speed.claim === Infinity || game.phase !== 'claim' || !game.options(seat).length || this.isBot(seat)) return null;
+      return (s.waits[seat] || s.thrownAt + this.speed.claim) - (s.pausedAt === null ? this.io.now() : s.pausedAt);
     }
 
     broadcast() {

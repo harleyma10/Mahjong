@@ -20,6 +20,9 @@
     bonusNumbers: [[1, 5, 9], [2, 6], [3, 7], [4, 8]], // East, South, West, North
   };
 
+  // Who wins a thrown tile when two players want it.
+  const RANK = { win: 3, kong: 2, pong: 2, chow: 1, pass: 0 };
+
   const suitOf = (k) => (k < 27 ? Math.floor(k / 9) : null);
   const numberOf = (k) => (k < 27 ? (k % 9) + 1 : null);
   const countsOf = (tiles) => {
@@ -245,7 +248,7 @@
       if (!passing && !options.some(same)) throw new Error('Not allowed: seat ' + seat + ' ' + JSON.stringify(action));
       if (this.phase === 'claim') {
         this.claims[seat].answer = action;
-        if (Object.values(this.claims).every((x) => x.answer)) this.settleClaims();
+        if (this.decided()) this.settleClaims();
         return;
       }
       if (action.type === 'roll') this.roll();
@@ -288,15 +291,28 @@
       this.startDraw(false);
     }
 
+    // True once nobody still thinking could beat the best answer so far, so a pong never waits for someone deciding to eat.
+    decided() {
+      let best = 0;
+      let bestAt = 4;
+      const open = [];
+      for (let i = 1; i < 4; i++) {
+        const claim = this.claims[(this.last.from + i) % 4];
+        if (!claim) continue;
+        if (!claim.answer) open.push([Math.max(...claim.options.map((o) => RANK[o.type])), i]);
+        else if (RANK[claim.answer.type] > best) { best = RANK[claim.answer.type]; bestAt = i; }
+      }
+      return open.every(([rank, i]) => rank < best || (rank === best && i > bestAt));
+    }
+
     // Win beats pong and kong, which beat eating. Ties go to the next player in turn order.
     settleClaims() {
-      const rank = { win: 3, kong: 2, pong: 2, chow: 1, pass: 0 };
       const { from, kind } = this.last;
       let best = null;
       for (let i = 1; i < 4; i++) {
         const seat = (from + i) % 4;
         const answer = this.claims[seat] && this.claims[seat].answer;
-        if (answer && rank[answer.type] > (best ? rank[best.answer.type] : 0)) best = { seat, answer };
+        if (answer && RANK[answer.type] > (best ? RANK[best.answer.type] : 0)) best = { seat, answer };
       }
       if (!best) return this.nextTurn();
       const { seat, answer } = best;

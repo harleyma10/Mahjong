@@ -71,7 +71,7 @@ test('after a throw everyone else sees the same thing whether or not someone can
     g.wall = g.wall.map(() => 1);
     t.all.length = 0;
     t.room.handle(0, { t: 'act', action: { type: 'discard', kind: 33 } });
-    t.pass(2900);
+    t.pass(4900);
     if (canTake) assert.equal(t.got[3].view.options[0].type, 'pong');
     const during = t.all.filter(([s]) => s === 1).map(([, m]) => m);
     t.pass(200);
@@ -83,26 +83,28 @@ test('after a throw everyone else sees the same thing whether or not someone can
   assert.equal(a.length, b.length);
 });
 
-test('10 seconds a turn, 3 to take a tile, and Wait gives 10', () => {
+test('turns have no time limit, 5 seconds to take a tile, and Wait gives 30', () => {
   const t = four();
   t.room.handle(0, { t: 'start' });
-  t.pass(9900);
+  t.pass(600000);
   assert.equal(t.room.game.phase, 'roll');
-  t.pass(200);
+  t.room.handle(0, { t: 'act', action: { type: 'roll' } });
   assert.equal(t.got[0].view.hand.length, 13);
-  assert.ok(t.got[0].msLeft > 10000 && t.got[1].msLeft === null);
-  t.pass(4700 + 9000);
+  assert.ok(t.got[0].msLeft === null && t.got[1].msLeft === null);
+  t.pass(600000);
   assert.equal(t.room.s.throws, 0);
   const g = t.room.game;
   g.hands[2] = [33, 33, 0, 3, 6, 9, 12, 15, 18, 21, 24, 28, 29];
   g.hands[1] = [1, 4, 7, 10, 13, 16, 19, 22, 25, 27, 28, 29, 30];
   g.hands[3] = [1, 4, 7, 10, 13, 16, 19, 22, 25, 27, 28, 29, 30];
   g.drawn = 33;
-  t.pass(1000);
+  t.room.handle(0, { t: 'act', action: { type: 'discard', kind: 33 } });
   assert.equal(t.room.s.throws, 1);
+  assert.equal(t.got[2].msLeft, 5000);
   t.room.handle(2, { t: 'wait' });
   assert.deepEqual(t.got[0].waiting, [2]);
-  t.pass(8000);
+  assert.equal(t.got[2].msLeft, 30000);
+  t.pass(29000);
   assert.equal(g.phase, 'claim');
   t.room.handle(2, { t: 'act', action: { type: 'pong' } });
   assert.deepEqual([t.got[0].view.turn, t.got[0].view.phase, t.got[0].view.event.type], [2, 'discard', 'pong']);
@@ -169,5 +171,5 @@ test('alone: three bots join, and the clock can pause', () => {
   t.pass(60000);
   assert.equal(t.room.game.phase, 'roll');
   t.room.handle(0, { t: 'pause', on: false });
-  assert.equal(t.got[0].msLeft, 5000);
+  assert.equal(t.got[0].msLeft, null);
 });

@@ -177,6 +177,13 @@
       wake();
     }
 
+    // The tile to draw glows, with an arrow over it.
+    const glow = new T.Mesh(new T.BoxGeometry(W + 0.16, H + 0.16, D + 0.1), new T.MeshBasicMaterial({ color: color(YELLOW), transparent: true, opacity: 0.6, depthWrite: false }));
+    const arrow = new T.Mesh(new T.ConeGeometry(0.5, 1.1, 24), new T.MeshBasicMaterial({ color: color(YELLOW) }));
+    arrow.rotation.x = Math.PI;
+    glow.visible = arrow.visible = false;
+    scene.add(glow, arrow);
+
     // ---------- where everything goes ----------
     const Y = new T.Vector3(0, 1, 0), X = new T.Vector3(1, 0, 0);
     const turnTo = [0, 1, 2, 3].map((s) => new T.Quaternion().setFromAxisAngle(Y, s * Math.PI / 2));
@@ -255,6 +262,7 @@
     // ---------- moving tiles ----------
     let lastView = null, frame = 0, picked = null, hovered = null, drag = null;
     let ends = {}; // the two wall tiles you could take: { front, back }
+    let glowKey = null; // the one you should take
     const showSpot = new T.Vector3(), centerDir = new T.Vector3();
     let showScale = 2.4;
 
@@ -342,6 +350,7 @@
       const myDraw = view.options.some((o) => o.type === 'draw');
       const w = wallSlots(view);
       ends = myDraw ? { front: 'w' + w.front, back: 'w' + w.back } : {};
+      glowKey = myDraw ? ends[view.fromBack ? 'back' : 'front'] : null;
       drawDial(view);
       wake();
     }
@@ -373,6 +382,15 @@
         h.visible = !!t;
         if (t) { h.position.copy(t.mesh.position); h.quaternion.copy(t.mesh.quaternion); h.scale.setScalar(t.mesh.scale.x); }
       };
+      const next = glowKey && byKey(glowKey);
+      stick(glow, next);
+      arrow.visible = !!next && !drag;
+      if (next) {
+        const beat = calm.matches ? 0.5 : (Math.sin(now / 190) + 1) / 2;
+        glow.material.opacity = 0.4 + beat * 0.4;
+        arrow.position.copy(next.to.pos).add(new T.Vector3(0, 1.7 + beat * 0.5, 0));
+        busy = busy || !calm.matches;
+      }
       const v = lastView, thrown = v && v.last && byKey(`p${v.last.from}:${v.seats[v.last.from].pond.length - 1}`);
       stick(lastHalo, thrown && !thrown.to.show ? thrown : null);
       stick(pickHalo, picked);
