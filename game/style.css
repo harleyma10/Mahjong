@@ -138,3 +138,12 @@ button { cursor: pointer; }
 #result.win .card.mini h2 { font-size: 1.6rem; }
 #result.win:has(.mini) { background: none; pointer-events: none; }
 #result.win .mini { pointer-events: auto; }
+
+#icons { display: grid; grid-template-columns: repeat(6, 1fr); gap: .4rem; margin: 0; padding: 0; border: 0; }
+#icons legend { margin-bottom: .4rem; font-size: 1.0625rem; font-weight: 500; }
+#icons button { height: 3rem; padding: 0; border: 2px solid transparent; border-radius: .6rem; background: rgba(255, 255, 255, .12); font-size: 1.6rem; line-height: 1; }
+#icons button[aria-pressed="true"] { border-color: var(--yellow); background: rgba(242, 193, 78, .3); }
+.player .face { font-size: 2.1rem; line-height: 1; }
+.seat i.face { flex: none; width: 3rem; height: 3rem; border-radius: .6rem; display: grid; place-items: center; font-style: normal; font-size: 1.7rem; }
+#start { gap: .75rem; }
+#start h1 { font-size: 4.5rem; }

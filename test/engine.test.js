@@ -232,6 +232,22 @@ test('a pong does not wait for someone deciding to eat', () => {
   assert.deepEqual(s.types(), []);
 });
 
+test('the hand ends with 4 tiles left, and no kong then', () => {
+  const s = setup(1, 'E E E 1m 4m 7m 1p 4p 7p 1s 4s 7s S', 'E');
+  s.g.wall = s.g.wall.slice(0, 4);
+  assert.deepEqual(s.g.claimOptions(1, 0, T('E')[0]).map((o) => o.type), ['pong']);
+  s.throwIt();
+  s.g.act(1, { type: 'pass' });
+  assert.deepEqual([s.g.phase, s.g.result.winner, s.g.wall.length], ['over', null, 4]);
+});
+
+test('the winning hand is grouped into sets with the pair last', () => {
+  const s = setup(1, '2m 3m 3m 4m 4m 5m 5m 6m 7m N W W W', 'N');
+  s.throwIt();
+  s.g.act(1, { type: 'win' });
+  assert.deepEqual(s.g.result.groups, [T('2m 3m 4m'), T('3m 4m 5m'), T('5m 6m 7m'), T('W W W'), T('N N')]);
+});
+
 test('win beats pong, pong beats eating', () => {
   const s = setup(1, '3m 4m 6p 6p E E R R 1s 2s 8s 9s 9s', '5m');
   s.g.hands[2] = T('5m 5m 1p 4p 7p 1s 4s 7s E S W N R');

@@ -102,6 +102,38 @@
     };
   }
 
+  // The concealed part of a winning hand, split the way you would lay it down: sets first, the pair last.
+  function groupTiles(tiles, info) {
+    const sorted = [...tiles].sort((a, b) => a - b);
+    const pairUp = () => sorted.reduce((out, k, i) => (i % 2 ? (out[out.length - 1].push(k), out) : [...out, [k]]), []);
+    if (info.pairs) return pairUp();
+    if (info.orphans) return sorted.map((k) => [k]);
+    const c = countsOf(sorted);
+    const sets = (found) => {
+      const k = c.findIndex((n) => n > 0);
+      if (k < 0) return found;
+      const shapes = [[k, k, k]];
+      if (k < 27 && k % 9 < 7) shapes.push([k, k + 1, k + 2]);
+      for (const shape of shapes) {
+        const need = countsOf(shape);
+        if (need.some((n, i) => n > c[i])) continue;
+        shape.forEach((x) => c[x]--);
+        const done = sets([...found, shape]);
+        shape.forEach((x) => c[x]++);
+        if (done) return done;
+      }
+      return null;
+    };
+    for (let p = 0; p < 34; p++) {
+      if (c[p] < 2) continue;
+      c[p] -= 2;
+      const done = sets([]);
+      c[p] += 2;
+      if (done) return [...done, [p, p]];
+    }
+    return [sorted];
+  }
+
   class Game {
     constructor(names, rng, points) {
       this.points = { ...POINTS, ...points };
@@ -167,7 +199,8 @@
     startDraw(fromBack) {
       this.drawn = null;
       this.fromBack = fromBack;
-      if (!this.wall.length) {
+      // The last tiles are never drawn. They are the winner's bonus tiles.
+      if (this.wall.length <= RULES.bonusTiles) {
         this.phase = 'over';
         this.result = { winner: null, broken: [...this.broken] };
         return;
@@ -209,7 +242,7 @@
       const tiles = this.allTiles(seat);
       if (this.drawn !== null) {
         if (!this.broken[seat] && winInfo(tiles, this.melds[seat])) out.push({ type: 'win' });
-        if (this.wall.length) {
+        if (this.wall.length > RULES.bonusTiles) {
           const lock = this.locks[seat];
           countsOf(tiles).forEach((n, k) => {
             if (lock !== null && suitOf(k) !== null && suitOf(k) !== lock) return;
@@ -229,7 +262,7 @@
       if (!this.broken[seat] && winInfo([...hand, k], this.melds[seat])) out.push({ type: 'win' });
       const lock = this.locks[seat];
       if (s !== null && lock !== null && lock !== s) return out;
-      if (c[k] >= 3 && this.wall.length) out.push({ type: 'kong', kind: k });
+      if (c[k] >= 3 && this.wall.length > RULES.bonusTiles) out.push({ type: 'kong', kind: k });
       if (c[k] >= 2) out.push({ type: 'pong' });
       if (s !== null && seat === (from + 1) % 4 && this.takenSuits(seat).every((x) => x === s)) {
         for (let first = k - 2; first <= k; first++) {
@@ -377,7 +410,7 @@
       change.forEach((n, s) => { this.scores[s] += n; });
       this.phase = 'over';
       this.event = { seat, type: 'win' };
-      this.result = { winner: seat, from, selfDraw, winTile, hand: [...this.hands[seat]].sort((a, b) => a - b), melds: this.melds[seat], wind, numbers, bonus, lines, total, change, broken: [...this.broken] };
+      this.result = { winner: seat, from, selfDraw, winTile, groups: groupTiles([...this.hands[seat], winTile], info), hand: [...this.hands[seat]].sort((a, b) => a - b), melds: this.melds[seat], wind, numbers, bonus, lines, total, change, broken: [...this.broken] };
     }
 
     // East stays after winning or after a tie. Otherwise it goes to the player on East's right.

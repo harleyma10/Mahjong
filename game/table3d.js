@@ -139,13 +139,37 @@
       return { mesh, face, key: null, kind: null, move: null };
     });
 
-    const halo = () => {
-      const m = new T.Mesh(new T.BoxGeometry(W + 0.16, H + 0.16, D + 0.1), new T.MeshBasicMaterial({ color: color(YELLOW), transparent: true, side: T.BackSide, depthWrite: false }));
+    // A soft ring of light around a tile. It is drawn on whichever face you can see.
+    const ringTex = texture(146, 180, (g) => {
+      g.strokeStyle = '#ffe9ad'; g.lineWidth = 8; g.shadowColor = '#ffcf4d'; g.shadowBlur = 20;
+      for (let i = 0; i < 2; i++) { g.beginPath(); g.roundRect ? g.roundRect(25, 25, 96, 130, 12) : g.rect(25, 25, 96, 130); g.stroke(); }
+    });
+    const ringGeo = new T.PlaneGeometry(W + 0.5, H + 0.5);
+    const ring = (opacity) => {
+      const m = new T.Mesh(ringGeo, new T.MeshBasicMaterial({ map: ringTex, transparent: true, opacity, depthWrite: false, depthTest: false, side: T.DoubleSide }));
       m.visible = false;
+      m.renderOrder = 2;
       scene.add(m);
       return m;
     };
-    const lastHalo = halo(), pickHalo = halo();
+    const out = new T.Vector3(), toCamera = new T.Vector3();
+    function around(glow, t) {
+      glow.visible = !!t;
+      if (!t) return;
+      const { position, quaternion, scale } = t.mesh;
+      out.set(0, 0, 1).applyQuaternion(quaternion);
+      const side = out.dot(toCamera.copy(camera.position).sub(position)) > 0 ? 1 : -1;
+      glow.position.copy(position).addScaledVector(out, side * ((D / 2) * scale.x + 0.02));
+      glow.quaternion.copy(quaternion);
+      glow.scale.setScalar(scale.x);
+    }
+    const lastGlow = ring(0.8), pickGlow = ring(0.7);
+    const drawGlow = ring(1); // the tile to draw, with an arrow over it
+    const matches = [0, 1, 2, 3].map(() => ring(0.38)); // thrown tiles like the one you point at
+    const arrow = new T.Mesh(new T.ConeGeometry(0.44, 0.95, 24), new T.MeshBasicMaterial({ color: color(YELLOW), transparent: true, opacity: 0.85 }));
+    arrow.rotation.x = Math.PI;
+    arrow.visible = false;
+    scene.add(arrow);
 
     // ---------- dice ----------
     const pips = { 1: [[0, 0]], 2: [[-1, -1], [1, 1]], 3: [[-1, -1], [0, 0], [1, 1]], 4: [[-1, -1], [1, -1], [-1, 1], [1, 1]], 5: [[-1, -1], [1, -1], [0, 0], [-1, 1], [1, 1]], 6: [[-1, -1], [-1, 0], [-1, 1], [1, -1], [1, 0], [1, 1]] };
@@ -176,13 +200,6 @@
       });
       wake();
     }
-
-    // The tile to draw glows, with an arrow over it.
-    const glow = new T.Mesh(new T.BoxGeometry(W + 0.16, H + 0.16, D + 0.1), new T.MeshBasicMaterial({ color: color(YELLOW), transparent: true, opacity: 0.6, depthWrite: false }));
-    const arrow = new T.Mesh(new T.ConeGeometry(0.5, 1.1, 24), new T.MeshBasicMaterial({ color: color(YELLOW) }));
-    arrow.rotation.x = Math.PI;
-    glow.visible = arrow.visible = false;
-    scene.add(glow, arrow);
 
     // ---------- where everything goes ----------
     const Y = new T.Vector3(0, 1, 0), X = new T.Vector3(1, 0, 0);
@@ -228,12 +245,20 @@
         if (r.selfDraw) winKey = `h${w}:${r.hand.length}`;
       }
       if (!r.selfDraw) winKey = `p${r.from}:${view.seats[r.from].pond.length - 1}`;
-      const groups = [keys, ...view.seats[w].melds.map((m, mi) => m.tiles.map((_, ti) => `m${w}:${mi}:${ti}`)), [winKey]];
+      // Lay the tiles out set by set: concealed sets, then pongs and kongs, then the pair.
+      const free = [...keys, winKey].map((key) => out.get(key)).filter(Boolean);
+      if (out.get(winKey)) out.get(winKey).win = true;
+      const sets = r.groups.map((g) => g.map((kind) => {
+        const i = free.findIndex((to) => to.kind === kind);
+        return i < 0 ? null : free.splice(i, 1)[0];
+      }).filter(Boolean));
+      const melds = view.seats[w].melds.map((m, mi) => m.tiles.map((_, ti) => out.get(`m${w}:${mi}:${ti}`)).filter(Boolean));
+      const pair = r.groups[r.groups.length - 1].length === 2 ? sets.pop() : [];
       const row = [];
       let u = 0;
-      groups.forEach((g, gi) => {
-        if (gi) u += 0.45;
-        for (const key of g) { const to = out.get(key); if (to) { row.push([to, u]); u += STEP; } }
+      [...sets, ...melds, pair, free].filter((g) => g.length).forEach((g, gi) => {
+        if (gi) u += 0.3;
+        for (const to of g) { row.push([to, u]); u += STEP; }
       });
       const width = u - STEP + W;
       camera.getWorldDirection(centerDir);
@@ -423,22 +448,23 @@
         d.mesh.quaternion.copy(d.end.quat).premultiply(new T.Quaternion().setFromAxisAngle(d.axis, (1 - e) * 13));
         if (x >= 1) d.roll = null; else busy = true;
       }
-      const stick = (h, t) => {
-        h.visible = !!t;
-        if (t) { h.position.copy(t.mesh.position); h.quaternion.copy(t.mesh.quaternion); h.scale.setScalar(t.mesh.scale.x); }
-      };
       const next = glowKey && byKey(glowKey);
-      stick(glow, next);
+      around(drawGlow, next);
       arrow.visible = !!next && !drag;
       if (next) {
-        const beat = calm.matches ? 0.5 : (Math.sin(now / 190) + 1) / 2;
-        glow.material.opacity = 0.4 + beat * 0.4;
-        arrow.position.copy(next.to.pos).add(new T.Vector3(0, 1.7 + beat * 0.5, 0));
+        const beat = calm.matches ? 0.5 : (Math.sin(now / 260) + 1) / 2;
+        drawGlow.material.opacity = 0.7 + beat * 0.3;
+        arrow.position.copy(next.to.pos).add(new T.Vector3(0, 1.7 + beat * 0.3, 0));
         busy = busy || !calm.matches;
       }
       const v = lastView, thrown = v && v.last && byKey(`p${v.last.from}:${v.seats[v.last.from].pond.length - 1}`);
-      stick(lastHalo, thrown && !thrown.to.show ? thrown : null);
-      stick(pickHalo, picked);
+      around(lastGlow, thrown && !thrown.to.show ? thrown : null);
+      around(pickGlow, picked);
+      const winning = lastWin === 'zoom' && tiles.find((t) => t.key && t.to && t.to.win);
+      if (winning) around(lastGlow, winning); // which tile won the hand
+      const eyed = hovered || picked || (drag && drag.t);
+      const same = eyed && eyed.to && eyed.to.mine ? tiles.filter((t) => t.key && t.key[0] === 'p' && t.kind === eyed.kind && !(t.to && t.to.show)) : [];
+      matches.forEach((m, i) => around(m, same[i] || null));
       renderer.render(scene, camera);
       if (busy) wake();
     }

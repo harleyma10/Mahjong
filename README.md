@@ -28,7 +28,7 @@ The full rules and points are on the Rules page in the game.
 
 The server deals and keeps every hand. Each player's browser is only ever sent that player's own tiles
 (`viewFor` in `game/room.js`, checked in `test/room.test.js`). The shuffle uses secure random
-numbers. After a throw, everyone sees the same pause, whether or not someone can take the tile.
+numbers. After a throw there is a short pause. It lasts longer when someone is deciding whether to take the tile.
 Changes the host makes to points or scores are announced to the whole table.
 
 ## Test and publish

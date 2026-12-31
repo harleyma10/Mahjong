@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Mahjong</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700&family=Noto+Sans+SC:wght@700&display=swap">
-<link rel="stylesheet" href="style.css?v=16">
+<link rel="stylesheet" href="style.css?v=18">
 </head>
 <body>
 <main id="stage">
@@ -15,6 +15,7 @@
       <h1>Mahjong</h1>
       <p>Play with friends, or against 3 bots.</p>
       <label>Your name<input id="name" type="text" maxlength="12" autocomplete="nickname" placeholder="Type your name"></label>
+      <fieldset id="icons"></fieldset>
       <button class="btn yellow" value="make">Make a room for friends</button>
       <div class="join"><label>Got a room code?<input id="room-code" type="text" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="K7QM"></label><button class="btn" id="join" value="join">Join</button></div>
       <button class="btn" value="alone">Play with 3 bots</button>
@@ -57,10 +58,10 @@
 <dialog id="rules" aria-labelledby="rules-title"></dialog>
 <dialog id="points" aria-labelledby="points-title"></dialog>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
-<script src="engine.js?v=16"></script>
-<script src="room.js?v=16"></script>
-<script src="draw.js?v=16"></script>
-<script src="table3d.js?v=16"></script>
-<script src="app.js?v=16"></script>
+<script src="engine.js?v=18"></script>
+<script src="room.js?v=18"></script>
+<script src="draw.js?v=18"></script>
+<script src="table3d.js?v=18"></script>
+<script src="app.js?v=18"></script>
 </body>
 </html>

@@ -6,7 +6,7 @@
 
   const WAIT = 30000; // thinking time after pressing Wait. Turns themselves have no time limit.
   const BOT_NAMES = ['Ana', 'Leo', 'Ming', 'Jun'];
-  const ONLINE = { claim: 5000, pause: 5000, bot: 800, botClaim: 1300, deal: 4700, next: Infinity };
+  const ONLINE = { claim: 5000, pause: 2000, bot: 800, botClaim: 1300, deal: 4700, next: Infinity };
   const ALONE = { claim: 5000, pause: 1300, bot: 750, botClaim: 1300, deal: 4700, next: Infinity };
   const INSTANT = { claim: Infinity, pause: 0, bot: 0, botClaim: 0, deal: 0, next: Infinity };
 
@@ -54,7 +54,7 @@
     }
 
     // token: the seat this tab had. saved: the last seat this browser had, which only counts while nobody is using it.
-    join(name, token, saved) {
+    join(name, token, saved, icon) {
       const { seats, phase } = this.s;
       let seat = token ? seats.findIndex((p) => p && p.token === token) : -1;
       if (seat < 0 && saved) seat = seats.findIndex((p) => p && !p.online && p.token === saved);
@@ -73,6 +73,8 @@
         }
       }
       seats[seat].online = true;
+      // Profile picture, chosen on the home screen.
+      if (Number.isInteger(icon) && icon >= 0 && icon < 12) seats[seat].icon = icon;
       this.fixHost();
       this.resume();
       this.changed();
@@ -297,7 +299,7 @@
         if (!p || p.bot || !p.online) return;
         this.io.send(seat, {
           t: 'state', code: s.code, alone: s.alone, phase: s.phase, me: seat, host: s.host, points: s.points, notice: s.notice,
-          people: s.seats.map((q) => q && { name: q.name, bot: q.bot, online: q.online }),
+          people: s.seats.map((q) => q && { name: q.name, bot: q.bot, online: q.online, icon: q.icon }),
           view: game ? this.viewFor(seat) : null,
           msLeft: game ? this.msLeft(seat) : null,
           waiting: Object.keys(s.waits).map(Number), throws: s.throws, calls: s.calls,

@@ -8,6 +8,8 @@
   // Where each player's name goes, as you see the table: you, right, across, left.
   const SPOTS = ['left:.75rem;bottom:.75rem', 'right:.75rem;top:38%', 'left:50%;top:.4rem;transform:translateX(-50%);flex-direction:row;width:max-content', 'left:.75rem;top:38%'];
   const COLORS = ['#b3201a', '#8a4b9c', '#1f5aa6', '#5a5f57'];
+  const ICONS = ['🐼', '🐯', '🐰', '🐲', '🐵', '🦊', '🐸', '🐨', '🐷', '🐱', '🐶', '🐔'];
+  const pictureOf = (p, i) => (p.bot ? '🤖' : ICONS[p.icon ?? i]);
   const SHOUTS = { pong: 'Pong!', chow: 'Chow!', kong: 'Kong!', win: 'Win!' };
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => '&#' + c.charCodeAt(0) + ';');
   const signed = (n) => (n > 0 ? '+' + n : String(n));
@@ -81,7 +83,7 @@
     }, { alone: true, instant: FAST, ...(params.has('seed') ? { rng: seeded(Number(params.get('seed'))) } : {}) });
     const me = { send: (m) => room.handle(0, m), close: () => clearTimeout(timer) };
     link = me;
-    room.join($('name').value.trim() || 'You');
+    room.join($('name').value.trim() || 'You', null, null, myIcon);
     room.handle(0, { t: 'points', points: myPoints });
     room.handle(0, { t: 'start' });
   }
@@ -113,7 +115,7 @@
       ws = new WebSocket(new URL(`api/rooms/${code}/ws`, location.href.split('?')[0]).href.replace(/^http/, 'ws'));
       ws.onopen = () => {
         tries = 0;
-        me.send({ t: 'join', name: $('name').value, token: sessionStorage.getItem(tokenKey(code)), saved: localStorage.getItem(tokenKey(code)) });
+        me.send({ t: 'join', name: $('name').value, token: sessionStorage.getItem(tokenKey(code)), saved: localStorage.getItem(tokenKey(code)), icon: myIcon });
         if (mine) { me.send({ t: 'points', points: myPoints }); mine = false; }
       };
       ws.onmessage = (e) => {
@@ -153,7 +155,7 @@
     const count = people.filter(Boolean).length;
     $('code').textContent = code;
     const mine = (i) => (i === me ? ' (you)' : '');
-    $('seats').innerHTML = `<h2>${count} of 4 seats taken</h2><p>Pick where you sit. East goes first.</p>` + people.map((p, i) => `<div class="seat ${p ? '' : 'empty'}">${tile(27 + i, 48)}<div><b>${p ? esc(p.name) + mine(i) : 'Empty seat'}</b><span>${DIRECTIONS[i]}${!p ? '' : !p.online ? ' · Lost connection' : i === host ? ' · Host' : ''}</span></div>${!p || !p.online ? `<button type="button" class="btn" data-sit="${i}">Sit here</button>` : ''}</div>`).join('')
+    $('seats').innerHTML = `<h2>${count} of 4 seats taken</h2><p>Pick where you sit. East goes first.</p>` + people.map((p, i) => `<div class="seat ${p ? '' : 'empty'}">${tile(27 + i, 48)}${p ? `<i class="face" style="background:${COLORS[i]}">${pictureOf(p, i)}</i>` : ''}<div><b>${p ? esc(p.name) + mine(i) : 'Empty seat'}</b><span>${DIRECTIONS[i]}${!p ? '' : !p.online ? ' · Lost connection' : i === host ? ' · Host' : ''}</span></div>${!p || !p.online ? `<button type="button" class="btn" data-sit="${i}">Sit here</button>` : ''}</div>`).join('')
       + (me === host ? `<button class="btn yellow" type="button" id="begin">${count === 4 ? 'Start the game' : `Start with ${4 - count} bot${count === 3 ? '' : 's'}`}</button>` : `<p>Waiting for ${esc(people[host] ? people[host].name : 'the host')} to start</p>`);
   }
 
@@ -275,7 +277,7 @@
       const person = state.people[i];
       const shout = view.phase === 'claim' && state.waiting.includes(i) ? 'Wait!' : view.event && view.event.seat === i ? SHOUTS[view.event.type] : '';
       const away = person.bot ? (state.alone ? '' : '<div class="lock">Bot</div>') : person.online ? '' : '<div class="lock">Away</div>';
-      return `<div class="player ${on ? 'on' : ''}" style="${SPOTS[(i - view.me + 4) % 4]}"><div class="face" style="background:${COLORS[i]}">${esc([...s.name][0].toUpperCase())}</div><div class="plate">${esc(s.name)} · ${DIRECTIONS[s.wind]}<span>${s.score} points</span></div>${s.lock === null ? '' : `<div class="lock">Only ${SUITS[s.lock]}</div>`}${away}${shout ? `<div class="shout">${shout}</div>` : ''}</div>`;
+      return `<div class="player ${on ? 'on' : ''}" style="${SPOTS[(i - view.me + 4) % 4]}"><div class="face" style="background:${COLORS[i]}">${pictureOf(person, i)}</div><div class="plate">${esc(s.name)} · ${DIRECTIONS[s.wind]}<span>${s.score} points</span></div>${s.lock === null ? '' : `<div class="lock">Only ${SUITS[s.lock]}</div>`}${away}${shout ? `<div class="shout">${shout}</div>` : ''}</div>`;
     }).join('');
     renderKeys(view);
     renderBar(view);
@@ -385,7 +387,7 @@
     const r = view.result;
     const won = r.winner !== null;
     $('result').hidden = false;
-    $('result').classList.toggle('win', won);
+    $('result').classList.toggle('win', won || !!state.revealed);
     const waitingFor = state.people.map((p, i) => i).filter((i) => !state.people[i].bot && state.people[i].online && !state.ready.includes(i));
     const dead = view.seats.filter((_, i) => r.broken[i]).map((s) => esc(s.name)).join(', ');
     const next = view.finished ? '<button class="btn yellow" type="button" id="next">Final scores</button>'
@@ -393,7 +395,8 @@
         : '<button class="btn yellow" type="button" id="next">Next hand</button>';
     const reveal = !state.revealed && view.wallCount ? '<button class="btn" type="button" id="reveal">Reveal tiles</button>' : '';
     if (!won) {
-      $('result').innerHTML = `<div class="card"><h2>No winner</h2><p>The tiles ran out. Nobody pays, East stays the same, and the next win is worth ${state.points.tie} more.</p>${dead ? `<p>Xiao xiang gong this hand: ${dead}</p>` : ''}<div class="go">${next}</div></div>`;
+      $('result').innerHTML = state.revealed ? `<div class="card mini"><h2>No winner</h2>${next}</div>`
+        : `<div class="card"><h2>No winner</h2><p>Only ${RULES.bonusTiles} tiles left. Nobody pays, East stays the same, and the next win is worth ${state.points.tie} more.</p>${dead ? `<p>Xiao xiang gong this hand: ${dead}</p>` : ''}<div class="go">${next}${reveal}</div></div>`;
       return;
     }
     const name = (s) => esc(view.seats[s].name);
@@ -483,6 +486,19 @@
     if (confirm(state.alone ? 'Leave this game? Scores will be lost.' : 'Leave for now? The game pauses until you come back with the same room code.')) leaveTable();
   });
 
+  let myIcon = Number(localStorage.getItem('mahjong-icon') || Math.floor(Math.random() * ICONS.length));
+  function showIcons() {
+    $('icons').innerHTML = '<legend>Your picture</legend>' + ICONS.map((x, i) => `<button type="button" data-icon="${i}" aria-pressed="${i === myIcon}" aria-label="Picture ${i + 1}">${x}</button>`).join('');
+  }
+  $('icons').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-icon]');
+    if (!b) return;
+    myIcon = Number(b.dataset.icon);
+    localStorage.setItem('mahjong-icon', myIcon);
+    showIcons();
+    $('icons').querySelector(`[data-icon="${myIcon}"]`).focus();
+  });
+  showIcons();
   $('name').value = localStorage.getItem('mahjong-name') || '';
   $('room-code').value = (params.get('room') || '').toUpperCase().slice(0, 4);
   const remember = () => localStorage.setItem('mahjong-name', $('name').value.trim());
@@ -506,7 +522,7 @@
     <h3>Ways to win</h3><ul><li>4 sets and a pair in one suit. Winds and dragons can be mixed in.</li><li>Pong pong hu: 4 pongs or kongs and a pair, in any suits</li><li>7 pairs, in any suits. Four of the same tile counts as 2 pairs.</li><li>Qing yi se: every tile in one suit, no winds or dragons</li><li>Shi san yao (13 orphans): every 1 and 9, every wind and every dragon, plus one more of any of them</li></ul>
     <h3>Taking tiles</h3><ul><li>Drag tiles left or right in your hand to put them in any order, at any time.</li><li>On your turn, take the next tile from the wall, where the last player took theirs. After a kong, take from the other end.</li><li>Xiao xiang gong: if you take from the wrong end, or throw without taking a tile, you can't win that hand. The glowing tile shows where to draw.</li><li>Turns have no time limit.</li><li>When you can take a thrown tile, you have ${claimSeconds} seconds. Press Wait to get 30 seconds to think.</li><li>If you are next to draw, there is no countdown. Take your time, then take the tile or press Pass.</li><li>A win, pong or kong still goes ahead of someone who is waiting to eat.</li><li>Pong: 3 of the same, from anyone</li><li>Chow (eat): only from the player before you</li><li>Once you eat a suit, you can't eat or pong other suits. Winds and dragons are still fine.</li><li>To win after eating, your whole hand must be that suit, plus any winds and dragons.</li><li>If you already ponged a suit, you can't eat a different one.</li></ul>
     <h3>Points</h3><ul><li>Any win: ${points.base}</li><li>Self draw: +${points.selfDraw}, and all 3 players pay</li><li>7 pairs: +${points.sevenPairs}</li><li>Qing yi se: +${points.oneSuit}</li><li>Shi san yao: +${points.orphans}</li><li>Each kong in the winning hand: +${points.kong}</li><li>These all stack. On a discard win, only the thrower pays.</li></ul>
-    <h3>East and rounds</h3><ul><li>East rolls two dice. Count that many players to the right, starting with East, to find the wall. Then count that many stacks in and deal from there.</li><li>If East wins or the tiles run out, East stays. If anyone else wins, East moves to the player on the right.</li><li>Each time East moves, a round ends. A game is ${RULES.rounds} rounds.</li><li>If the tiles run out, the next win is worth +${points.tie}. More ties in a row add up.</li></ul>
+    <h3>East and rounds</h3><ul><li>East rolls two dice. Count that many players to the right, starting with East, to find the wall. Then count that many stacks in and deal from there.</li><li>A hand ends when ${RULES.bonusTiles} tiles are left. Those are never drawn.</li><li>If East wins or nobody does, East stays. If anyone else wins, East moves to the player on the right.</li><li>Each time East moves, a round ends. A game is ${RULES.rounds} rounds.</li><li>If nobody wins, the next win is worth +${points.tie}. More ties in a row add up.</li></ul>
     <h3>Bonus tiles</h3><ul><li>The winner draws ${RULES.bonusTiles} more tiles. Each match is +${points.bonusEach}.</li><li>${bonusText}</li><li>Any suit counts. Winds and dragons don't.</li><li>Directions go around to the right from whoever is East that hand.</li></ul>
     <form method="dialog"><button class="btn yellow">Close</button></form>`;
     $('rules').showModal();

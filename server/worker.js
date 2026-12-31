@@ -99,7 +99,7 @@ export class MahjongRoom extends DurableObject {
         // Keep the socket ready before joining, so the first update reaches it.
         const before = this.sockets.slice();
         const text = (v) => (typeof v === 'string' ? v : null);
-        const got = this.room.join(m.name, text(m.token), text(m.saved));
+        const got = this.room.join(m.name, text(m.token), text(m.saved), m.icon);
         if (got.error) return refuse(got.error);
         joined = true;
         this.sockets[got.seat] = server;
