@@ -1,7 +1,7 @@
 // Run with: node --test
 const test = require('node:test');
 const assert = require('node:assert');
-const { Game, botMove, winInfo } = require('./engine.js');
+const { Game, botMove, winInfo } = require('../game/engine.js');
 
 const HON = { E: 27, S: 28, W: 29, N: 30, R: 31, G: 32, Wh: 33 };
 const T = (s) => s.split(' ').map((x) => (x in HON ? HON[x] : 'mps'.indexOf(x[1]) * 9 + Number(x[0]) - 1));

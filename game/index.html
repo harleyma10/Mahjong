@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Mahjong</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700&family=Noto+Sans+SC:wght@700&display=swap">
-<link rel="stylesheet" href="style.css?v=10">
+<link rel="stylesheet" href="style.css?v=13">
 </head>
 <body>
 <main id="stage">
@@ -13,14 +13,24 @@
     <div id="home-art" aria-hidden="true"></div>
     <form id="start">
       <h1>Mahjong</h1>
-      <p>Four seats. You against 3 bots.</p>
+      <p>Play with friends, or against 3 bots.</p>
       <label>Your name<input id="name" type="text" maxlength="12" autocomplete="nickname" placeholder="Type your name"></label>
-      <button class="btn yellow" type="submit">Play with 3 bots</button>
-      <button class="btn" type="button" data-rules>Rules</button>
-      <button class="btn" type="button" data-points>Edit points</button>
-      <p id="trouble" role="alert" hidden>The 3D table could not load. Check your internet connection, then reload the page.</p>
-      <p class="small">Rooms for friends are not built yet.</p>
+      <button class="btn yellow" value="make">Make a room for friends</button>
+      <div class="join"><label>Got a room code?<input id="room-code" type="text" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="K7QM"></label><button class="btn" id="join" value="join">Join</button></div>
+      <button class="btn" value="alone">Play with 3 bots</button>
+      <p id="trouble" role="alert" hidden></p>
+      <div class="more"><button type="button" data-rules>Rules</button><button type="button" data-points>Edit points</button></div>
     </form>
+  </section>
+  <section id="lobby" hidden>
+    <div class="invite">
+      <h1>Waiting for friends</h1>
+      <div><span>Room code</span><b id="code"></b></div>
+      <p>Send this code to your friends. They type it on the home screen and sit down here.</p>
+      <button class="btn" type="button" id="copy">Copy invite link</button>
+      <div class="more"><button type="button" data-rules>Rules</button><button type="button" data-points>Points</button><button type="button" id="quit">Leave room</button></div>
+    </div>
+    <div id="seats" aria-live="polite"></div>
   </section>
   <section id="game" hidden>
     <canvas id="table"></canvas>
@@ -39,14 +49,17 @@
     <div id="keys"></div>
     <div id="result" hidden></div>
   </section>
+  <div id="notice" class="toast" role="status" hidden></div>
+  <div id="offline" class="toast" role="alert" hidden>Connection lost. Getting you back in. A bot is playing for you.</div>
 </main>
 <p id="rotate">Turn your phone sideways to play.</p>
 <dialog id="rules" aria-labelledby="rules-title"></dialog>
 <dialog id="points" aria-labelledby="points-title"></dialog>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
-<script src="engine.js?v=10"></script>
-<script src="draw.js?v=10"></script>
-<script src="table3d.js?v=10"></script>
-<script src="app.js?v=10"></script>
+<script src="engine.js?v=13"></script>
+<script src="room.js?v=13"></script>
+<script src="draw.js?v=13"></script>
+<script src="table3d.js?v=13"></script>
+<script src="app.js?v=13"></script>
 </body>
 </html>

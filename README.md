@@ -1,24 +1,39 @@
 # Mahjong
 
-A 3D mahjong game for the browser. You play against 3 bots. Online rooms for friends are not built yet.
+A 3D mahjong game for the browser. Play online with friends using a room code, or alone against 3 bots.
 
-## Play
+## Run it on your computer
 
-Open `game/index.html` in a browser. You need to be online, because the 3D library (Three.js) and fonts load from the internet.
+```
+npm install
+npm run dev
+```
+
+Then open the address it prints. Playing alone also works by opening `game/index.html` directly.
+You need to be online, because the 3D library (Three.js) and fonts load from the internet.
 
 ## Files
 
-- `game/engine.js`: the rules, points and bots. No screen code.
+- `game/engine.js`: the rules, points and bots
+- `game/room.js`: one table: seats, turn clocks, bots, and what each player is allowed to see
 - `game/table3d.js`: the 3D table, tiles, dice and dragging
 - `game/draw.js`: tile faces
-- `game/app.js`: turns, clock, voice, buttons and score screens
-- `game/engine.test.js`: rule tests
+- `game/app.js`: the screens, buttons and voice
+- `server/worker.js`: the online server, for Cloudflare Workers. Each room is one Durable Object.
+- `test/`: tests for the rules and the rooms
 
 The full rules and points are on the Rules page in the game.
 
-## Test
+## Fair play
+
+The server deals and keeps every hand. Each player's browser is only ever sent that player's own tiles
+(`viewFor` in `game/room.js`, checked in `test/room.test.js`). The shuffle uses secure random
+numbers. After a throw, everyone sees the same pause, whether or not someone can take the tile.
+Changes the host makes to points or scores are announced to the whole table.
+
+## Test and publish
 
 ```
-cd game
-node --test
+npm test
+npm run deploy
 ```
