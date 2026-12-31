@@ -274,7 +274,21 @@
       return out;
     }
 
+    // Nothing stops you taking a tile when you shouldn't. It stays in your hand, and that hand can't win.
+    strayDraw(seat, action) {
+      const myDraw = this.phase === 'draw' && seat === this.turn;
+      if (action.type !== 'draw' || myDraw || (this.phase !== 'draw' && this.phase !== 'discard')) return false;
+      if (!['front', 'back'].includes(action.end) || this.wall.length <= RULES.bonusTiles) return false;
+      const back = action.end === 'back';
+      this.hands[seat].push(back ? this.wall.shift() : this.wall.pop());
+      if (back) this.backTaken++;
+      this.broken[seat] = true;
+      if (this.phase === 'draw') this.startDraw(this.fromBack); // that may have been the last tile
+      return true;
+    }
+
     act(seat, action) {
+      if (this.strayDraw(seat, action)) return;
       const same = (o) => o.type === action.type && o.kind === action.kind && o.end === action.end && String(o.use) === String(action.use);
       const options = this.options(seat);
       const passing = this.phase === 'claim' && action.type === 'pass' && options.length > 0;

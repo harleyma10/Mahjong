@@ -156,7 +156,7 @@ test('cheating messages are ignored', () => {
   t.room.handle(0, { t: 'act', action: { type: 'roll' } });
   t.pass(5000);
   const before = JSON.stringify(t.room.game.hands);
-  for (const m of [null, 5, {}, { t: 'act' }, { t: 'act', action: { type: 'win' } }, { t: 'act', action: { type: 'draw', end: 'front' } }, { t: 'act', action: { type: 'discard', kind: 'x' } }, { t: 'pause', on: true }, { t: 'points', points: { base: 9999 } }, { t: 'points', scores: [0, 500, 0, 0] }]) t.room.handle(1, m);
+  for (const m of [null, 5, {}, { t: 'act' }, { t: 'act', action: { type: 'win' } }, { t: 'act', action: { type: 'discard', kind: 'x' } }, { t: 'pause', on: true }, { t: 'points', points: { base: 9999 } }, { t: 'points', scores: [0, 500, 0, 0] }]) t.room.handle(1, m);
   assert.equal(JSON.stringify(t.room.game.hands), before);
   assert.equal(t.room.s.points.base, 15);
   assert.deepEqual(t.room.game.scores, [0, 0, 0, 0]);
