@@ -109,7 +109,7 @@
       for (let i = 0; i < n; i++) c.toArray(colors, i * 3);
       return { position: g.attributes.position.array, normal: g.attributes.normal.array, color: colors };
     }
-    const halves = [slab(-D / 2, -D / 2 + 0.3, '#4b9a24'), slab(-D / 2 + 0.28, D / 2, '#f5f4ea')];
+    const halves = [slab(-D / 2, -D / 2 + 0.3, '#4b9a24'), slab(-D / 2 + 0.28, D / 2, '#f4eed6')];
     const tileGeo = new T.BufferGeometry();
     for (const name of ['position', 'normal', 'color']) {
       const a = new Float32Array(halves[0][name].length + halves[1][name].length);
@@ -120,13 +120,11 @@
     const faceGeo = new T.PlaneGeometry(W * 0.9, H * 0.92);
     const faceTex = Array.from({ length: 34 }, (_, k) => texture(240, 324, (g, w, h) => Draw.paint(k, g, w, h)));
     const faceMat = faceTex.map((map) => new T.MeshStandardMaterial({ map, transparent: true, roughness: 0.4, polygonOffset: true, polygonOffsetFactor: -2 }));
-    if (document.fonts) {
-      Promise.all([document.fonts.load("700 40px 'Noto Sans SC'", '東南西北中發萬一二三四五六七八九'), document.fonts.load('700 40px Outfit', '0123456789')]).then(() => {
-        faceTex.forEach((t, k) => { Draw.paint(k, t.image.getContext('2d'), t.image.width, t.image.height); t.needsUpdate = true; });
-        if (lastView) drawDial(lastView);
-        wake();
-      }).catch(() => {});
-    }
+    Draw.ready.then(() => {
+      faceTex.forEach((t, k) => { Draw.paint(k, t.image.getContext('2d'), t.image.width, t.image.height); t.needsUpdate = true; });
+      if (lastView) drawDial(lastView);
+      wake();
+    });
     const tiles = Array.from({ length: 136 }, () => {
       const mesh = new T.Mesh(tileGeo, tileMat);
       mesh.castShadow = mesh.receiveShadow = true;
@@ -163,7 +161,13 @@
       glow.quaternion.copy(quaternion);
       glow.scale.setScalar(scale.x);
     }
-    const lastGlow = ring(0.8), pickGlow = ring(0.7);
+    const pickGlow = ring(0.7);
+    // A thrown tile, or the winning one, lights up whole for a moment and then fades.
+    const flashMat = tileMat.clone();
+    flashMat.emissive = color('#ffb300');
+    const white = color('#ffffff'), gold = color('#ffc21a');
+    let flash = null; // the mesh that is lit
+    let flashed = '', flashFrom = 0;
     const drawGlow = ring(1); // the tile to draw, with an arrow over it
     const matches = [0, 1, 2, 3].map(() => ring(0.38)); // thrown tiles like the one you point at
     const arrow = new T.Mesh(new T.ConeGeometry(0.44, 0.95, 24), new T.MeshBasicMaterial({ color: color(YELLOW), transparent: true, opacity: 0.85 }));
@@ -458,10 +462,22 @@
         busy = busy || !calm.matches;
       }
       const v = lastView, thrown = v && v.last && byKey(`p${v.last.from}:${v.seats[v.last.from].pond.length - 1}`);
-      around(lastGlow, thrown && !thrown.to.show ? thrown : null);
-      around(pickGlow, picked);
       const winning = lastWin === 'zoom' && tiles.find((t) => t.key && t.to && t.to.win);
-      if (winning) around(lastGlow, winning); // which tile won the hand
+      const lit = winning || thrown;
+      const name = lit ? (winning ? 'win' : lit.key) + ':' + v.handNo : '';
+      if (name !== flashed) { flashed = name; flashFrom = 0; }
+      // The clock starts once the tile has arrived where it is shown.
+      if (lit && !lit.move && !flashFrom) flashFrom = now;
+      const left = flashFrom ? Math.min(1, (1800 - (now - flashFrom)) / 800) : 0;
+      if (flash) flash.material = tileMat;
+      flash = left > 0 ? lit.mesh : null;
+      if (flash) {
+        flash.material = flashMat;
+        flashMat.color.copy(white).lerp(gold, left);
+        flashMat.emissiveIntensity = 0.3 * left;
+        busy = true;
+      }
+      around(pickGlow, picked);
       const eyed = hovered || picked || (drag && drag.t);
       const same = eyed && eyed.to && eyed.to.mine ? tiles.filter((t) => t.key && t.key[0] === 'p' && t.kind === eyed.kind && !(t.to && t.to.show)) : [];
       matches.forEach((m, i) => around(m, same[i] || null));
