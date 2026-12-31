@@ -253,7 +253,7 @@
       const on = view.turn === i && view.phase !== 'over';
       const person = state.people[i];
       const shout = view.phase === 'claim' && state.waiting.includes(i) ? 'Wait!' : view.event && view.event.seat === i ? SHOUTS[view.event.type] : '';
-      const away = !person.online ? '<div class="lock">Bot is covering</div>' : '';
+      const away = !person.online ? '<div class="lock">Bot is covering</div>' : person.bot && !state.alone ? '<div class="lock">Bot</div>' : '';
       return `<div class="player ${on ? 'on' : ''}" style="${SPOTS[(i - view.me + 4) % 4]}"><div class="face" style="background:${COLORS[i]}">${esc([...s.name][0].toUpperCase())}</div><div class="plate">${esc(s.name)} · ${DIRECTIONS[s.wind]}<span>${s.score} points</span></div>${s.lock === null ? '' : `<div class="lock">Only ${SUITS[s.lock]}</div>`}${away}${shout ? `<div class="shout">${shout}</div>` : ''}</div>`;
     }).join('');
     renderKeys(view);
@@ -342,7 +342,7 @@
           html += button(`Chow <span>${set.map((k) => tile(k, 26)).join('')}</span>`, o, 'eat');
         }
       }
-      if (!state.waiting.includes(view.me) && !FAST) html += '<button type="button" class="btn yellow" id="wait">Wait</button>';
+      if (!state.waiting.includes(view.me) && state.msLeft !== null) html += '<button type="button" class="btn yellow" id="wait">Wait</button>';
       html += button('Pass', { type: 'pass' });
       html = `<div>${html}</div>`;
     } else if (opts.length) {
@@ -467,7 +467,7 @@
     const claimSeconds = state ? state.claimSeconds : 5;
     $('rules').innerHTML = `<h2 id="rules-title">Rules and points</h2>
     <h3>Ways to win</h3><ul><li>4 sets and a pair in one suit. Winds and dragons can be mixed in.</li><li>Pong pong hu: 4 pongs or kongs and a pair, in any suits</li><li>7 pairs, in any suits. Four of the same tile counts as 2 pairs.</li><li>Qing yi se: every tile in one suit, no winds or dragons</li><li>Shi san yao (13 orphans): every 1 and 9, every wind and every dragon, plus one more of any of them</li></ul>
-    <h3>Taking tiles</h3><ul><li>Drag tiles left or right in your hand to put them in any order, at any time.</li><li>On your turn, take the next tile from the wall, where the last player took theirs. After a kong, take from the other end.</li><li>Xiao xiang gong: if you take from the wrong end, or throw without taking a tile, you can't win that hand. The glowing tile shows where to draw.</li><li>Turns have no time limit.</li><li>When you can take a thrown tile, you have ${claimSeconds} seconds. Press Wait to get 30 seconds to think.</li><li>A win, pong or kong still goes ahead of someone who is waiting to eat.</li><li>Pong: 3 of the same, from anyone</li><li>Chow (eat): only from the player before you</li><li>Once you eat a suit, you can't eat or pong other suits. Winds and dragons are still fine.</li><li>To win after eating, your whole hand must be that suit, plus any winds and dragons.</li><li>If you already ponged a suit, you can't eat a different one.</li></ul>
+    <h3>Taking tiles</h3><ul><li>Drag tiles left or right in your hand to put them in any order, at any time.</li><li>On your turn, take the next tile from the wall, where the last player took theirs. After a kong, take from the other end.</li><li>Xiao xiang gong: if you take from the wrong end, or throw without taking a tile, you can't win that hand. The glowing tile shows where to draw.</li><li>Turns have no time limit.</li><li>When you can take a thrown tile, you have ${claimSeconds} seconds. Press Wait to get 30 seconds to think.</li><li>If you are next to draw, there is no countdown. Take your time, then take the tile or press Pass.</li><li>A win, pong or kong still goes ahead of someone who is waiting to eat.</li><li>Pong: 3 of the same, from anyone</li><li>Chow (eat): only from the player before you</li><li>Once you eat a suit, you can't eat or pong other suits. Winds and dragons are still fine.</li><li>To win after eating, your whole hand must be that suit, plus any winds and dragons.</li><li>If you already ponged a suit, you can't eat a different one.</li></ul>
     <h3>Points</h3><ul><li>Any win: ${points.base}</li><li>Self draw: +${points.selfDraw}, and all 3 players pay</li><li>7 pairs: +${points.sevenPairs}</li><li>Qing yi se: +${points.oneSuit}</li><li>Shi san yao: +${points.orphans}</li><li>Each kong in the winning hand: +${points.kong}</li><li>These all stack. On a discard win, only the thrower pays.</li></ul>
     <h3>East and rounds</h3><ul><li>East rolls two dice. Count that many players to the right, starting with East, to find the wall. Then count that many stacks in and deal from there.</li><li>If East wins or the tiles run out, East stays. If anyone else wins, East moves to the player on the right.</li><li>Each time East moves, a round ends. A game is ${RULES.rounds} rounds.</li><li>If the tiles run out, the next win is worth +${points.tie}. More ties in a row add up.</li></ul>
     <h3>Bonus tiles</h3><ul><li>The winner draws ${RULES.bonusTiles} more tiles. Each match is +${points.bonusEach}.</li><li>${bonusText}</li><li>Any suit counts. Winds and dragons don't.</li><li>Directions go around to the right from whoever is East that hand.</li></ul>

@@ -58,8 +58,12 @@
         seat = this.s.phase === 'lobby' ? seats.findIndex((p) => !p) : seats.findIndex((p) => p && p.bot);
         if (seat < 0) return { error: 'This room is full.' };
         const id = [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, '0')).join('');
+        const bot = seats[seat];
         seats[seat] = { name: cleanName(name) || 'Player ' + (seat + 1), token: id, bot: false, online: true };
-        if (this.game) this.game.names[seat] = seats[seat].name;
+        if (this.game) {
+          this.game.names[seat] = seats[seat].name;
+          this.announce(`${seats[seat].name} joined and took ${bot.name}'s seat from the bot`);
+        }
       }
       seats[seat].online = true;
       this.fixHost();
@@ -147,12 +151,13 @@
       if (game && s.alone) Object.assign(game.points, s.points);
       if (!said.length) return;
       const what = [...new Set(said)].map((x) => (x === 'points' ? 'the point values' + (game && !s.alone ? ' from the next hand' : '') : x)).join(', ');
-      s.notice = { id: (s.notice ? s.notice.id : 0) + 1, text: `${s.seats[seat].name} changed ${what}` };
+      this.announce(`${s.seats[seat].name} changed ${what}`);
     }
+    announce(text) { this.s.notice = { id: (this.s.notice ? this.s.notice.id : 0) + 1, text }; }
 
     wait(seat) {
       if (!this.game || this.game.phase !== 'claim' || this.s.waits[seat]) return;
-      if (this.game.options(seat).length) this.s.waits[seat] = this.io.now() + this.waitTime;
+      if (this.game.options(seat).length && !this.nextUp(seat)) this.s.waits[seat] = this.io.now() + this.waitTime;
     }
 
     playerAct(seat, a) {
@@ -178,6 +183,8 @@
     }
 
     // ---------- the clock ----------
+    // The player who draws next has no countdown: nobody can go on until they decide anyway.
+    nextUp(seat) { return seat === (this.game.last.from + 1) % 4; }
     // True while a thrown tile is in the middle. It lasts the same for every throw, so a pause gives nothing away.
     tileUp() {
       const { game, s } = this;
@@ -214,7 +221,7 @@
           if (game.claims[seat].answer) continue;
           if (this.isBot(seat)) {
             if (this.reached(s.thrownAt + speed.botClaim)) { this.act(seat, botMove(game.view(seat))); return true; }
-          } else if (this.reached(s.waits[seat] || s.thrownAt + speed.claim)) { this.act(seat, { type: 'pass' }); return true; }
+          } else if (!this.nextUp(seat) && this.reached(s.waits[seat] || s.thrownAt + speed.claim)) { this.act(seat, { type: 'pass' }); return true; }
         }
         return false;
       }
@@ -256,7 +263,7 @@
     // Only deciding about a thrown tile is timed.
     msLeft(seat) {
       const { s, game } = this;
-      if (this.speed.claim === Infinity || game.phase !== 'claim' || !game.options(seat).length || this.isBot(seat)) return null;
+      if (this.speed.claim === Infinity || game.phase !== 'claim' || !game.options(seat).length || this.isBot(seat) || this.nextUp(seat)) return null;
       return (s.waits[seat] || s.thrownAt + this.speed.claim) - (s.pausedAt === null ? this.io.now() : s.pausedAt);
     }
 

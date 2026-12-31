@@ -110,6 +110,46 @@ test('turns have no time limit, 5 seconds to take a tile, and Wait gives 30', ()
   assert.deepEqual([t.got[0].view.turn, t.got[0].view.phase, t.got[0].view.event.type], [2, 'discard', 'pong']);
 });
 
+test('a doctored eat message cannot change which tiles are used', () => {
+  for (const use of [['3', '4'], '3,4', [3, 4]]) {
+    const t = four();
+    t.room.handle(0, { t: 'start' });
+    t.room.handle(0, { t: 'act', action: { type: 'roll' } });
+    t.pass(5000);
+    const g = t.room.game;
+    g.hands = [g.hands[0], [3, 4, 9, 12, 15, 18, 21, 24, 27, 28, 29, 30, 31], g.hands[2].map(() => 33), g.hands[3].map(() => 32)];
+    g.drawn = 5;
+    t.room.handle(0, { t: 'act', action: { type: 'discard', kind: 5 } });
+    t.room.handle(1, { t: 'act', action: { type: 'chow', use } });
+    assert.deepEqual(g.hands[1], [9, 12, 15, 18, 21, 24, 27, 28, 29, 30, 31]);
+    assert.deepEqual(g.melds[1][0].tiles, [3, 4, 5]);
+  }
+});
+
+test('the next player has no countdown to eat', () => {
+  const t = four();
+  t.room.handle(0, { t: 'start' });
+  t.room.handle(0, { t: 'act', action: { type: 'roll' } });
+  t.pass(5000);
+  const g = t.room.game;
+  g.hands = [g.hands[0], [3, 4, 9, 12, 15, 18, 21, 24, 27, 28, 29, 30, 31], g.hands[2].map(() => 33), g.hands[3].map(() => 32)];
+  g.drawn = 5;
+  t.room.handle(0, { t: 'act', action: { type: 'discard', kind: 5 } });
+  assert.equal(t.got[1].msLeft, null);
+  t.pass(600000);
+  assert.equal(g.phase, 'claim');
+  t.room.handle(1, { t: 'act', action: { type: 'pass' } });
+  assert.equal(g.phase, 'draw');
+});
+
+test('taking a bot seat mid-game is announced to everyone', () => {
+  const t = table({ code: 'K7QM' });
+  t.room.join('Harley');
+  t.room.handle(0, { t: 'start' });
+  t.room.join('Ana');
+  assert.equal(t.got[0].notice.text, "Ana joined and took Ana's seat from the bot");
+});
+
 test('cheating messages are ignored', () => {
   const t = four();
   t.room.handle(0, { t: 'start' });

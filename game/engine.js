@@ -245,7 +245,9 @@
       const same = (o) => o.type === action.type && o.kind === action.kind && o.end === action.end && String(o.use) === String(action.use);
       const options = this.options(seat);
       const passing = this.phase === 'claim' && action.type === 'pass' && options.length > 0;
-      if (!passing && !options.some(same)) throw new Error('Not allowed: seat ' + seat + ' ' + JSON.stringify(action));
+      const legal = passing ? { type: 'pass' } : options.find(same);
+      if (!legal) throw new Error('Not allowed: seat ' + seat + ' ' + JSON.stringify(action));
+      action = legal; // from here on use our own copy of the move, never what the player sent
       if (this.phase === 'claim') {
         this.claims[seat].answer = action;
         if (this.decided()) this.settleClaims();
