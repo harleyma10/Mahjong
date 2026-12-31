@@ -129,6 +129,7 @@
       else if (m.t === 'sit') this.sit(seat, m.seat);
       else if (m.t === 'end' && host && this.missing()) { this.toLobby(); this.resume(); }
       else if (m.t === 'reveal' && this.overShown()) s.revealed = true;
+      else if (m.t === 'clear' && this.game && this.game.phase !== 'roll') s.diceCleared = true;
       else if (m.t === 'act') this.playerAct(seat, m.action);
       else if (m.t === 'wait') this.wait(seat);
       else if (m.t === 'next' && this.overShown() && !this.game.finished()) { if (!s.ready.includes(seat)) s.ready.push(seat); }
@@ -157,7 +158,7 @@
     }
 
     newHand() {
-      Object.assign(this.s, { ready: [], revealed: false, overAt: 0, thrownAt: 0, readyAt: 0, waits: {}, turnKey: '' });
+      Object.assign(this.s, { ready: [], revealed: false, diceCleared: false, overAt: 0, thrownAt: 0, readyAt: 0, waits: {}, turnKey: '' });
       Object.assign(this.game.points, this.s.points);
     }
 
@@ -281,6 +282,7 @@
         Object.assign(view, { phase: 'claim', options: [], result: null, finished: false });
       }
       if (view.phase === 'claim') Object.assign(view, { turn: this.game.last.from, drawn: null, fromBack: false });
+      view.diceCleared = !!this.s.diceCleared;
       // Once a hand is over anyone can turn the leftover wall face up. Front of the wall first.
       if (this.s.revealed && view.phase === 'over') view.wallTiles = [...this.game.wall].reverse();
       return view;

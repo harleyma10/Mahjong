@@ -245,6 +245,16 @@ test('the game pauses when everyone is gone, and survives a restart', () => {
   assert.deepEqual(u.got[1].view.hand, t.room.game.hands[1]);
 });
 
+test('anyone can clear the dice off the table once they are thrown', () => {
+  const t = four();
+  t.room.handle(0, { t: 'start' });
+  t.room.handle(2, { t: 'clear' });
+  assert.equal(t.got[2].view.diceCleared, false);
+  t.room.handle(0, { t: 'act', action: { type: 'roll' } });
+  t.room.handle(2, { t: 'clear' });
+  assert.equal(t.got[0].view.diceCleared, true);
+});
+
 test('alone: three bots join, and the clock can pause', () => {
   const t = table({ alone: true });
   t.room.join('Me');

@@ -83,7 +83,7 @@
       g.fillStyle = '#23291f'; g.fillRect(0, 0, 512, 512);
       g.textAlign = 'center'; g.textBaseline = 'middle';
       for (let side = 0; side < 4; side++) {
-        const seat = (view.me + side) % 4, on = view.turn === seat && view.phase !== 'over';
+        const seat = (view.me + side) % 4, on = false; // nothing on the table says whose turn it is
         g.save();
         g.translate(256, 256); g.rotate(-side * Math.PI / 2);
         g.fillStyle = on ? '#f2c14e' : '#39422f'; g.fillRect(-130, 158, 260, 82);
@@ -154,14 +154,14 @@
       return { mesh, roll: null };
     });
     // Thrown from East's side, landing in front of the center.
-    function rollDice(values, side) {
+    function rollDice(values, side, still) {
       dice.forEach((d, i) => {
         const turn = new T.Quaternion().setFromAxisAngle(Y, 0.35 - i * 0.8);
         d.end = { pos: place(side, i ? 0.95 : -0.85, 0.5, i ? 4.3 : 4.8, STAND).pos, quat: turn.multiply(new T.Quaternion().setFromEuler(new T.Euler(...UP[values[i]]))) };
         d.from = place(side, i ? 2.6 : 1.2, 3, 10, STAND).pos;
         d.axis = new T.Vector3(1, 0.4 + i, 0.7 - i).normalize();
         d.mesh.visible = true;
-        d.roll = calm.matches || document.hidden || handlers.instant ? null : performance.now() + i * 70;
+        d.roll = still || calm.matches || document.hidden || handlers.instant ? null : performance.now() + i * 70;
         d.mesh.position.copy(d.end.pos); d.mesh.quaternion.copy(d.end.quat);
       });
       wake();
@@ -195,8 +195,7 @@
     let handPose = STAND;
     const handScale = 1.45;
     let slots0 = { x: 0, step: 1 }; // where your first tile stands, and the distance to the next
-    const spots = new Map(); // tiles you set down on the table yourself: id -> { x, y, z }
-    const MIDDLE = 6.6; // drop further from you than this and the tile is thrown
+    const stacked = new Map(); // tiles you piled up in your hand: id -> id of the tile underneath
     // The winner's whole hand, lifted up in front of the camera.
     function zoomWin(out, view) {
       const r = view.result, w = r.winner;
@@ -273,19 +272,21 @@
         });
       });
       // Your own hand, tilted toward you.
-      const inRow = view.mine.filter((m) => !spots.has(m.id));
+      for (const [id, base] of stacked) if (!view.mine.some((m) => m.id === id) || !view.mine.some((m) => m.id === base) || stacked.has(base)) stacked.delete(id);
+      const inRow = view.mine.filter((m) => !stacked.has(m.id));
       const mine = view.seats[view.me], n = inRow.length, small = 0.78;
       const width = n * STEP + (view.gap ? 0.4 : 0) + mine.melds.reduce((x, m) => x + (m.tiles.length * W + 0.3) * small, 0);
       const k = Math.min(handScale, 22.5 / width);
       let u = (-width / 2 + STEP / 2) * k;
       slots0 = { x: u, step: STEP * k };
-      view.mine.forEach(({ id, kind }) => {
-        const at = spots.get(id);
-        if (at) out.set('me:' + id, { pos: new T.Vector3(at.x, at.y, at.z), quat: turnTo[0].clone().multiply(FACE_UP), scale: 1, kind, mine: true, free: true });
-      });
       inRow.forEach(({ id, kind }, i) => {
         if (view.gap && i === n - 1 && id === view.mine[view.mine.length - 1].id) u += 0.4 * k;
-        out.set('me:' + id, { ...place(0, u, HAND_Y, HAND_V, handPose, k), kind, mine: true });
+        const spot = place(0, u, HAND_Y, HAND_V, handPose, k);
+        out.set('me:' + id, { ...spot, kind, mine: true });
+        const up = new T.Vector3(0, 1, 0).applyQuaternion(spot.quat);
+        view.mine.filter((m) => stacked.get(m.id) === id).forEach((m, level) => {
+          out.set('me:' + m.id, { ...spot, pos: spot.pos.clone().addScaledVector(up, H * k * (level + 1)), kind: m.kind, mine: true });
+        });
         u += STEP * k;
       });
       mine.melds.forEach((m, mi) => {
@@ -324,8 +325,11 @@
     function sync(view, { showcase = false, deal = false, fresh = false, win = null } = {}) {
       lastView = view;
       lastWin = win;
-      if (fresh || deal) spots.clear();
-      if (view.last || fresh) dice.forEach((d) => { d.mesh.visible = false; d.roll = null; });
+      if (fresh || deal) stacked.clear();
+      const east = (view.dealer - view.me + 4) % 4;
+      if (view.phase === 'roll') rollDice([1, 6], east, true); // waiting on the table to be thrown
+      else if (view.diceCleared) dice.forEach((d) => { d.mesh.visible = false; d.roll = null; });
+      else if (view.dice && !dice[0].mesh.visible) rollDice(view.dice, east, true);
       if (fresh) {
         // Everything goes back into four full walls.
         tiles.forEach((t, i) => {
@@ -438,6 +442,8 @@
     };
     function hit(e) {
       aim(e);
+      const box = canvas.getBoundingClientRect();
+      if (dice.some((d) => d.mesh.visible && Math.hypot(e.clientX - box.left - screenOf(d.mesh.position).x, e.clientY - box.top - screenOf(d.mesh.position).y) < canvas.clientHeight * 0.045)) return { die: true };
       const r = canvas.getBoundingClientRect();
       let near = Math.max(26, canvas.clientHeight * 0.04), end = null;
       for (const key of Object.values(ends)) {
@@ -453,9 +459,7 @@
     const raise = (t, up) => send(t, { ...t.to, pos: t.to.home || t.to.pos }, 0, true) || (up && lift(t));
     function lift(t) {
       const home = t.to.home || t.to.pos;
-      const upDir = new T.Vector3(0, 1, 0);
-      if (!t.to.free) upDir.applyQuaternion(t.to.quat);
-      upDir.multiplyScalar(0.34);
+      const upDir = new T.Vector3(0, 1, 0).applyQuaternion(t.to.quat).multiplyScalar(0.34);
       send(t, { ...t.to, home, pos: home.clone().add(upDir) }, 0, true);
     }
     function setHover(t) {
@@ -478,6 +482,7 @@
       if (e.button) return;
       const t = hit(e);
       if (!t) return;
+      if (t.die) return handlers.dice();
       canvas.setPointerCapture(e.pointerId);
       drag = { t, x: e.clientX, y: e.clientY, moved: false, wall: t.key === ends.front ? 'front' : t.key === ends.back ? 'back' : null, offset: new T.Vector3() };
       camera.getWorldDirection(centerDir);
@@ -488,8 +493,8 @@
     canvas.addEventListener('pointermove', (e) => {
       if (!drag) {
         const t = e.pointerType === 'mouse' ? hit(e) : null;
-        setHover(t);
-        canvas.style.cursor = t ? 'grab' : '';
+        setHover(t && !t.die ? t : null);
+        canvas.style.cursor = !t ? '' : t.die ? 'pointer' : 'grab';
         return;
       }
       if (!drag.moved && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 8) return;
@@ -501,7 +506,7 @@
       drag.t.move = null;
       drag.t.mesh.position.copy(p.add(drag.offset));
       drag.t.mesh.position.y = Math.max(drag.t.mesh.position.y, 0.9);
-      if (!drag.wall && e.clientY - canvas.getBoundingClientRect().top > handTop()) makeRoom(drag.t);
+      if (!drag.wall && e.clientY - canvas.getBoundingClientRect().top > handEdge()) makeRoom(drag.t);
       wake();
     });
     const canThrow = () => lastView.options.some((o) => o.type === 'discard');
@@ -509,8 +514,8 @@
     function makeRoom(t) {
       const mine = lastView.mine, held = mine.find((m) => 'me:' + m.id === t.key);
       if (!held) return;
-      const back = spots.delete(held.id); // it was out on the table and is coming home
-      const row = mine.filter((m) => !spots.has(m.id));
+      const back = stacked.delete(held.id); // it was piled up and is coming down
+      const row = mine.filter((m) => !stacked.has(m.id));
       const from = row.indexOf(held);
       const to = Math.max(0, Math.min(row.length - 1, Math.round((t.mesh.position.x - slots0.x) / slots0.step)));
       if (from === to && !back) return;
@@ -529,20 +534,27 @@
         if (x === held) x.to = spot; else send(x, spot, 0, true);
       }
     }
-    // Where on the table the pointer is, and whatever is already lying there to stack on.
-    function dropPoint(e, held) {
-      aim(e);
-      const p = ray.ray.intersectPlane(new T.Plane(Y, -0.4), new T.Vector3());
-      if (!p) return null;
-      p.x = Math.max(-11.5, Math.min(11.5, p.x));
-      p.z = Math.min(11.6, p.z);
-      let top = 0;
-      for (const t of tiles) {
-        if (t === held || !t.mesh.visible || !t.to || t.to.show) continue;
-        const at = t.to.home || t.to.pos;
-        if (at.y < 3 && Math.abs(at.x - p.x) < W * 0.7 && Math.abs(at.z - p.z) < H * 0.6 && !(t.to.mine && !t.to.free)) top = Math.max(top, at.y + D / 2);
+    // Dropped just above a tile in your hand: put it on top of that one.
+    function stackOn(t, x, y) {
+      const held = lastView.mine.find((m) => 'me:' + m.id === t.key);
+      if (!held) return false;
+      const edge = handEdge();
+      for (const base of lastView.mine) {
+        if (base === held || stacked.has(base.id)) continue;
+        const b = byKey('me:' + base.id);
+        const p = screenOf(b.to.home || b.to.pos);
+        const tall = 2 * Math.abs(p.y - edge), wide = tall * 0.74;
+        const pile = [...stacked].filter(([id, under]) => under === base.id && id !== held.id).length;
+        if (Math.abs(x - p.x) > wide / 2 || y < edge - (pile + 1) * tall) continue;
+        // Anything already piled on the tile you hold moves over with it.
+        for (const [id, under] of stacked) if (under === held.id) stacked.set(id, base.id);
+        stacked.delete(held.id);
+        stacked.set(held.id, base.id);
+        relayout(null);
+        wake();
+        return true;
       }
-      return { x: p.x, y: top + D / 2, z: p.z };
+      return false;
     }
     const handTop = () => screenOf(new T.Vector3(0, HAND_Y, HAND_V)).y - canvas.clientHeight * 0.11;
     canvas.addEventListener('pointerup', (e) => {
@@ -556,17 +568,10 @@
       } else if (!moved) {
         if (canThrow()) return picked === t ? handlers.discard(t.key) : handlers.pick(t.key);
       } else {
-        const id = lastView.mine.find((m) => 'me:' + m.id === t.key)?.id;
-        const at = y < handTop() ? dropPoint(e, t) : null;
-        if (at && at.z < MIDDLE && canThrow()) return handlers.discard(t.key);
-        // Set down in front of you, or back in your hand.
-        if (at && at.z >= MIDDLE && id !== undefined) {
-          spots.set(id, at);
-          relayout(null);
-          wake();
-          return;
+        if (y < handEdge()) {
+          if (stackOn(t, e.clientX - canvas.getBoundingClientRect().left, y)) return;
+          if (canThrow()) return handlers.discard(t.key);
         }
-        if (at && id !== undefined && spots.has(id)) return send(t, t.to, 0) || wake();
         handlers.arranged();
       }
       send(t, t.to, 0);
