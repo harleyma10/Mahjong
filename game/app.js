@@ -180,7 +180,7 @@
     if (!stage) {
       try {
         stage = Table3D($('table'), {
-          pick, discard, dice: useDice, arranged: () => renderKeys(state.view), draw: (end) => act({ type: 'draw', end }), instant: FAST, moved: () => stage && placeLabels(),
+          pick, discard, arranged: () => renderKeys(state.view), draw: (end) => act({ type: 'draw', end }), instant: FAST, moved: () => stage && placeLabels(),
         });
       } catch (err) {
         console.error(err);
@@ -190,6 +190,7 @@
     }
     const { view } = next;
     const old = before && before.view;
+    if (old && next.throws !== before.throws && view.last) say(spoken(view.last.kind));
     if (old && next.calls !== before.calls && view.event) say(CALLS[view.event.type]);
     if (rolling) return;
     const fresh = view.handNo !== seenHand;
@@ -209,6 +210,9 @@
     const still = link;
     setTimeout(() => {
       if (link !== still) return;
+      $('call').innerHTML = `${esc(seats[dealer].name)} rolled<b>${dice[0] + dice[1]}</b>`;
+      $('call').style.top = '21%'; // above the dice
+      $('call').hidden = false;
       setTimeout(() => {
         if (link !== still) return;
         rolling = false;
@@ -222,7 +226,7 @@
   function update(deal = false, fresh = false) {
     if (rolling || !state || !state.view) return;
     const { view } = state;
-    const showcase = false; // thrown tiles go straight to the table, nothing calls them out
+    const showcase = !!view.last && view.phase === 'claim';
     // A win: the hand turns face up, then rises toward you. Revealing the wall puts it back down.
     const won = view.phase === 'over' && view.result.winner !== null;
     let win = null;
@@ -269,10 +273,11 @@
     }
     $('info').innerHTML = `<b>Round ${view.round} of ${RULES.rounds}</b>East: ${esc(view.seats[view.dealer].name)}${state.alone ? '' : `<br>Room ${esc(state.code)}`}`;
     $('players').innerHTML = view.seats.map((s, i) => {
+      const on = view.turn === i && view.phase !== 'over';
       const person = state.people[i];
       const shout = view.phase === 'claim' && state.waiting.includes(i) ? 'Wait!' : view.event && view.event.seat === i ? SHOUTS[view.event.type] : '';
       const away = person.bot ? (state.alone ? '' : '<div class="lock">Bot</div>') : person.online ? '' : '<div class="lock">Away</div>';
-      return `<div class="player" style="${SPOTS[(i - view.me + 4) % 4]}"><div class="face" style="background:${COLORS[i]}">${pictureOf(person, i)}</div><div class="plate">${esc(s.name)} · ${DIRECTIONS[s.wind]}<span>${s.score} points</span></div>${s.lock === null ? '' : `<div class="lock">Only ${SUITS[s.lock]}</div>`}${away}${shout ? `<div class="shout">${shout}</div>` : ''}</div>`;
+      return `<div class="player ${on ? 'on' : ''}" style="${SPOTS[(i - view.me + 4) % 4]}"><div class="face" style="background:${COLORS[i]}">${pictureOf(person, i)}</div><div class="plate">${esc(s.name)} · ${DIRECTIONS[s.wind]}<span>${s.score} points</span></div>${s.lock === null ? '' : `<div class="lock">Only ${SUITS[s.lock]}</div>`}${away}${shout ? `<div class="shout">${shout}</div>` : ''}</div>`;
     }).join('');
     renderKeys(view);
     renderBar(view);
@@ -308,6 +313,8 @@
       if (i >= 0) { need.splice(i, 1); kept.push(t); }
     }
     myTiles = kept;
+    // A new hand starts sorted. After that the order is yours, and new tiles go on the right.
+    if (!myTiles.length && view.hand.length) need.splice(0, view.hand.length, ...need.slice(0, view.hand.length).sort((a, b) => a - b));
     for (const kind of need) myTiles.push({ id: nextId++, kind });
     if (view.drawn === null) drawnId = null;
     else if (need.length) drawnId = myTiles[myTiles.length - 1].id;
@@ -318,21 +325,13 @@
   // Hidden buttons so the game also works from the keyboard: Tab lifts a tile, arrows move it, Enter throws it.
   function renderKeys(view) {
     const had = $('keys').contains(document.activeElement) ? document.activeElement.dataset.key || 'draw' : null;
-    let html = (view.phase === 'draw' || view.phase === 'discard') && view.wallCount > RULES.bonusTiles ? '<button type="button" data-draw="front">Take from the front of the wall</button><button type="button" data-draw="back">Take from the back of the wall</button>' : '';
+    let html = canDo('draw') ? '<button type="button" data-draw="front">Take from the front of the wall</button><button type="button" data-draw="back">Take from the back of the wall</button>' : '';
     if (view.phase !== 'over') {
       html += myTiles.map((t) => `<button type="button" data-key="me:${t.id}" aria-disabled="${!canDo('discard')}">${nameOf(t.kind)}</button>`).join('');
     }
-    if (canDo('roll')) html = '<button type="button" data-dice>Throw the dice</button>' + html;
-    else if (view.dice && !view.diceCleared) html += '<button type="button" data-dice>Remove the dice</button>';
     $('keys').innerHTML = html;
     const back = had && ($('keys').querySelector(`[data-key="${had}"]`) || $('keys').firstElementChild);
     if (back) back.focus({ preventScroll: true });
-  }
-  // East throws the dice. Anyone can sweep them off the table afterwards.
-  function useDice() {
-    if (rolling) return;
-    if (canDo('roll')) act({ type: 'roll' });
-    else if (state.view.phase !== 'roll') link.send({ t: 'clear' });
   }
   const tileOf = (key) => myTiles.find((t) => 'me:' + t.id === key);
   function pick(key) {
@@ -371,13 +370,15 @@
       html += button('Pass', { type: 'pass' });
       html = `<div>${html}</div>`;
     } else if (opts.length) {
-      html = '';
+      const turn = !canDo('draw') ? 'Your turn' : view.fromBack ? 'Gong! Draw the glowing tile from the back' : 'Your turn. Draw the glowing tile';
+      html = picked === null ? `<span>${turn}</span>` : '';
       for (const o of opts) {
+        if (o.type === 'roll') html = '<span>You are East</span>' + button('Roll the dice', o, 'yellow');
         if (o.type === 'win') html += button('Sik! 胡', o, 'yellow');
         if (o.type === 'kong') html += button('Kong ' + nameOf(o.kind), o, 'red');
       }
       if (picked !== null && canDo('discard')) html = `<span>${nameOf(picked.kind)}</span>` + html + button('Discard', { type: 'discard' }, 'yellow');
-      if (html) html = `<div class="${barActions.length ? '' : 'plain'}">${html}</div>`;
+      html = `<div class="${barActions.length ? '' : 'plain'}">${html}</div>`;
     }
     $('bar').innerHTML = html;
   }
@@ -395,7 +396,7 @@
     const reveal = !state.revealed && view.wallCount ? '<button class="btn" type="button" id="reveal">Reveal tiles</button>' : '';
     if (!won) {
       $('result').innerHTML = state.revealed ? `<div class="card mini"><h2>No winner</h2>${next}</div>`
-        : `<div class="card"><h2>No winner</h2><p>Only ${RULES.bonusTiles} tiles left. Nobody pays, East stays the same, and the next win is worth ${state.points.tie} more.</p>${dead ? `<p>Xiang gong this hand: ${dead}</p>` : ''}<div class="go">${next}${reveal}</div></div>`;
+        : `<div class="card"><h2>No winner</h2><p>Only ${RULES.bonusTiles} tiles left. Nobody pays, East stays the same, and the next win is worth ${state.points.tie} more.</p>${dead ? `<p>Xiao xiang gong this hand: ${dead}</p>` : ''}<div class="go">${next}${reveal}</div></div>`;
       return;
     }
     const name = (s) => esc(view.seats[s].name);
@@ -405,7 +406,7 @@
       return;
     }
     const how = r.selfDraw ? `Drew the winning tile. Everyone pays ${r.total}.` : `${r.from === view.me ? 'You' : name(r.from)} threw the winning tile and ${r.from === view.me ? 'pay' : 'pays'} ${r.total}.`;
-    $('result').innerHTML = `<div class="card"><h2>${who}</h2><p>${how}${dead ? ` Xiang gong: ${dead}.` : ''}</p>
+    $('result').innerHTML = `<div class="card"><h2>${who}</h2><p>${how}${dead ? ` Xiao xiang gong: ${dead}.` : ''}</p>
       <div class="cols">
         <div><h3>Bonus tiles</h3><div class="bonus">${r.bonus.map((b) => `<div class="${b.hit ? 'hit' : ''}">${tile(b.kind, 40)}</div>`).join('') || 'No tiles left to draw'}</div><p>${DIRECTIONS[r.wind]} scores on ${r.numbers.join(', ').replace(/, (\d)$/, ' and $1')}</p></div>
         <div><h3>Points</h3><dl>${r.lines.map((l) => `<dt>${l.label}</dt><dd>+${l.points}</dd>`).join('')}<dt class="total">Total</dt><dd class="total">${r.total}</dd></dl></div>
@@ -427,8 +428,7 @@
   $('keys').addEventListener('click', (e) => {
     const b = e.target.closest('button');
     if (!b) return;
-    if (b.dataset.dice !== undefined) useDice();
-    else if (b.dataset.key) discard(b.dataset.key);
+    if (b.dataset.key) discard(b.dataset.key);
     else act({ type: 'draw', end: b.dataset.draw });
   });
   $('keys').addEventListener('keydown', (e) => {
@@ -520,9 +520,9 @@
     const claimSeconds = state ? state.claimSeconds : 5;
     $('rules').innerHTML = `<h2 id="rules-title">Rules and points</h2>
     <h3>Ways to win</h3><ul><li>4 sets and a pair in one suit. Winds and dragons can be mixed in.</li><li>Pong pong hu: 4 pongs or kongs and a pair, in any suits</li><li>7 pairs, in any suits. Four of the same tile counts as 2 pairs.</li><li>Qing yi se: every tile in one suit, no winds or dragons</li><li>Shi san yao (13 orphans): every 1 and 9, every wind and every dragon, plus one more of any of them</li></ul>
-    <h3>Taking tiles</h3><ul><li>Your tiles are never sorted for you. Drag them into any order, or drop one just above another to stack them. Drag higher, onto the table, to throw.</li><li>Nothing says whose turn it is or what was thrown. Keep track yourselves.</li><li>On your turn, take the next tile from the wall, where the last player took theirs. After a kong, take from the other end.</li><li>Nothing stops you or warns you. If you take from the wrong end, take when it isn't your turn, or throw without taking a tile, you can't win that hand.</li><li>Turns have no time limit.</li><li>When you can take a thrown tile, you have ${claimSeconds} seconds. Press Wait to get 30 seconds to think.</li><li>If you are next to draw, there is no countdown. Take your time, then take the tile or press Pass.</li><li>A win, pong or kong still goes ahead of someone who is waiting to eat.</li><li>Pong: 3 of the same, from anyone</li><li>Chow (eat): only from the player before you</li><li>Once you eat a suit, you can't eat or pong other suits. Winds and dragons are still fine.</li><li>To win after eating, your whole hand must be that suit, plus any winds and dragons.</li><li>If you already ponged a suit, you can't eat a different one.</li></ul>
+    <h3>Taking tiles</h3><ul><li>Drag tiles left or right in your hand to put them in any order, at any time.</li><li>On your turn, take the next tile from the wall, where the last player took theirs. After a kong, take from the other end.</li><li>Xiao xiang gong: if you take from the wrong end, or throw without taking a tile, you can't win that hand. The glowing tile shows where to draw.</li><li>Turns have no time limit.</li><li>When you can take a thrown tile, you have ${claimSeconds} seconds. Press Wait to get 30 seconds to think.</li><li>If you are next to draw, there is no countdown. Take your time, then take the tile or press Pass.</li><li>A win, pong or kong still goes ahead of someone who is waiting to eat.</li><li>Pong: 3 of the same, from anyone</li><li>Chow (eat): only from the player before you</li><li>Once you eat a suit, you can't eat or pong other suits. Winds and dragons are still fine.</li><li>To win after eating, your whole hand must be that suit, plus any winds and dragons.</li><li>If you already ponged a suit, you can't eat a different one.</li></ul>
     <h3>Points</h3><ul><li>Any win: ${points.base}</li><li>Self draw: +${points.selfDraw}, and all 3 players pay</li><li>7 pairs: +${points.sevenPairs}</li><li>Qing yi se: +${points.oneSuit}</li><li>Shi san yao: +${points.orphans}</li><li>Each kong in the winning hand: +${points.kong}</li><li>These all stack. On a discard win, only the thrower pays.</li></ul>
-    <h3>East and rounds</h3><ul><li>East throws the dice by clicking them. Click them again to clear them away. East rolls two dice. Count that many players to the right, starting with East, to find the wall. Then count that many stacks in and deal from there.</li><li>A hand ends when ${RULES.bonusTiles} tiles are left. Those are never drawn.</li><li>If East wins or nobody does, East stays. If anyone else wins, East moves to the player on the right.</li><li>Each time East moves, a round ends. A game is ${RULES.rounds} rounds.</li><li>If nobody wins, the next win is worth +${points.tie}. More ties in a row add up.</li></ul>
+    <h3>East and rounds</h3><ul><li>East rolls two dice. Count that many players to the right, starting with East, to find the wall. Then count that many stacks in and deal from there.</li><li>A hand ends when ${RULES.bonusTiles} tiles are left. Those are never drawn.</li><li>If East wins or nobody does, East stays. If anyone else wins, East moves to the player on the right.</li><li>Each time East moves, a round ends. A game is ${RULES.rounds} rounds.</li><li>If nobody wins, the next win is worth +${points.tie}. More ties in a row add up.</li></ul>
     <h3>Bonus tiles</h3><ul><li>The winner draws ${RULES.bonusTiles} more tiles. Each match is +${points.bonusEach}.</li><li>${bonusText}</li><li>Any suit counts. Winds and dragons don't.</li><li>Directions go around to the right from whoever is East that hand.</li></ul>
     <form method="dialog"><button class="btn yellow">Close</button></form>`;
     $('rules').showModal();

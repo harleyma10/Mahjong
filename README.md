@@ -2,6 +2,12 @@
 
 A 3D mahjong game for the browser. Play online with friends using a room code, or alone against 3 bots.
 
+## Two versions
+
+- `game/` is the normal game, with the house rules enforced. It is served at `/`.
+- `game/freedom/` is the no-rails table: draw and throw any time, ask to take another player's tile,
+  and arrange your tiles freely on the table. It is served at `/freedom/`.
+
 ## Run it on your computer
 
 ```

@@ -156,7 +156,7 @@ test('cheating messages are ignored', () => {
   t.room.handle(0, { t: 'act', action: { type: 'roll' } });
   t.pass(5000);
   const before = JSON.stringify(t.room.game.hands);
-  for (const m of [null, 5, {}, { t: 'act' }, { t: 'act', action: { type: 'win' } }, { t: 'act', action: { type: 'discard', kind: 'x' } }, { t: 'pause', on: true }, { t: 'points', points: { base: 9999 } }, { t: 'points', scores: [0, 500, 0, 0] }]) t.room.handle(1, m);
+  for (const m of [null, 5, {}, { t: 'act' }, { t: 'act', action: { type: 'win' } }, { t: 'act', action: { type: 'draw', end: 'front' } }, { t: 'act', action: { type: 'discard', kind: 'x' } }, { t: 'pause', on: true }, { t: 'points', points: { base: 9999 } }, { t: 'points', scores: [0, 500, 0, 0] }]) t.room.handle(1, m);
   assert.equal(JSON.stringify(t.room.game.hands), before);
   assert.equal(t.room.s.points.base, 15);
   assert.deepEqual(t.room.game.scores, [0, 0, 0, 0]);
@@ -243,16 +243,6 @@ test('the game pauses when everyone is gone, and survives a restart', () => {
   for (const s of [0, 2, 3]) u.room.join('x', t.seats[s].token);
   assert.equal(u.got[1].paused, false);
   assert.deepEqual(u.got[1].view.hand, t.room.game.hands[1]);
-});
-
-test('anyone can clear the dice off the table once they are thrown', () => {
-  const t = four();
-  t.room.handle(0, { t: 'start' });
-  t.room.handle(2, { t: 'clear' });
-  assert.equal(t.got[2].view.diceCleared, false);
-  t.room.handle(0, { t: 'act', action: { type: 'roll' } });
-  t.room.handle(2, { t: 'clear' });
-  assert.equal(t.got[0].view.diceCleared, true);
 });
 
 test('alone: three bots join, and the clock can pause', () => {

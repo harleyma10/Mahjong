@@ -83,7 +83,7 @@
       g.fillStyle = '#23291f'; g.fillRect(0, 0, 512, 512);
       g.textAlign = 'center'; g.textBaseline = 'middle';
       for (let side = 0; side < 4; side++) {
-        const seat = (view.me + side) % 4, on = false; // nothing on the table says whose turn it is
+        const seat = (view.me + side) % 4, on = view.turn === seat && view.phase !== 'over';
         g.save();
         g.translate(256, 256); g.rotate(-side * Math.PI / 2);
         g.fillStyle = on ? '#f2c14e' : '#39422f'; g.fillRect(-130, 158, 260, 82);
@@ -137,6 +137,44 @@
       return { mesh, face, key: null, kind: null, move: null };
     });
 
+    // A soft ring of light around a tile. It is drawn on whichever face you can see.
+    const ringTex = texture(146, 180, (g) => {
+      g.strokeStyle = '#ffe9ad'; g.lineWidth = 8; g.shadowColor = '#ffcf4d'; g.shadowBlur = 20;
+      for (let i = 0; i < 2; i++) { g.beginPath(); g.roundRect ? g.roundRect(25, 25, 96, 130, 12) : g.rect(25, 25, 96, 130); g.stroke(); }
+    });
+    const ringGeo = new T.PlaneGeometry(W + 0.5, H + 0.5);
+    const ring = (opacity) => {
+      const m = new T.Mesh(ringGeo, new T.MeshBasicMaterial({ map: ringTex, transparent: true, opacity, depthWrite: false, depthTest: false, side: T.DoubleSide }));
+      m.visible = false;
+      m.renderOrder = 2;
+      scene.add(m);
+      return m;
+    };
+    const out = new T.Vector3(), toCamera = new T.Vector3();
+    function around(glow, t) {
+      glow.visible = !!t;
+      if (!t) return;
+      const { position, quaternion, scale } = t.mesh;
+      out.set(0, 0, 1).applyQuaternion(quaternion);
+      const side = out.dot(toCamera.copy(camera.position).sub(position)) > 0 ? 1 : -1;
+      glow.position.copy(position).addScaledVector(out, side * ((D / 2) * scale.x + 0.02));
+      glow.quaternion.copy(quaternion);
+      glow.scale.setScalar(scale.x);
+    }
+    const pickGlow = ring(0.7);
+    // A thrown tile, or the winning one, lights up whole for a moment and then fades.
+    const flashMat = tileMat.clone();
+    flashMat.emissive = color('#ffb300');
+    const white = color('#ffffff'), gold = color('#ffc21a');
+    let flash = null; // the mesh that is lit
+    let flashed = '', flashFrom = 0;
+    const drawGlow = ring(1); // the tile to draw, with an arrow over it
+    const matches = [0, 1, 2, 3].map(() => ring(0.38)); // thrown tiles like the one you point at
+    const arrow = new T.Mesh(new T.ConeGeometry(0.44, 0.95, 24), new T.MeshBasicMaterial({ color: color(YELLOW), transparent: true, opacity: 0.85 }));
+    arrow.rotation.x = Math.PI;
+    arrow.visible = false;
+    scene.add(arrow);
+
     // ---------- dice ----------
     const pips = { 1: [[0, 0]], 2: [[-1, -1], [1, 1]], 3: [[-1, -1], [0, 0], [1, 1]], 4: [[-1, -1], [1, -1], [-1, 1], [1, 1]], 5: [[-1, -1], [1, -1], [0, 0], [-1, 1], [1, 1]], 6: [[-1, -1], [-1, 0], [-1, 1], [1, -1], [1, 0], [1, 1]] };
     const dieFace = (n) => new T.MeshStandardMaterial({ roughness: 0.35, map: texture(128, 128, (g) => {
@@ -154,14 +192,14 @@
       return { mesh, roll: null };
     });
     // Thrown from East's side, landing in front of the center.
-    function rollDice(values, side, still) {
+    function rollDice(values, side) {
       dice.forEach((d, i) => {
         const turn = new T.Quaternion().setFromAxisAngle(Y, 0.35 - i * 0.8);
         d.end = { pos: place(side, i ? 0.95 : -0.85, 0.5, i ? 4.3 : 4.8, STAND).pos, quat: turn.multiply(new T.Quaternion().setFromEuler(new T.Euler(...UP[values[i]]))) };
         d.from = place(side, i ? 2.6 : 1.2, 3, 10, STAND).pos;
         d.axis = new T.Vector3(1, 0.4 + i, 0.7 - i).normalize();
         d.mesh.visible = true;
-        d.roll = still || calm.matches || document.hidden || handlers.instant ? null : performance.now() + i * 70;
+        d.roll = calm.matches || document.hidden || handlers.instant ? null : performance.now() + i * 70;
         d.mesh.position.copy(d.end.pos); d.mesh.quaternion.copy(d.end.quat);
       });
       wake();
@@ -195,7 +233,6 @@
     let handPose = STAND;
     const handScale = 1.45;
     let slots0 = { x: 0, step: 1 }; // where your first tile stands, and the distance to the next
-    const stacked = new Map(); // tiles you piled up in your hand: id -> id of the tile underneath
     // The winner's whole hand, lifted up in front of the camera.
     function zoomWin(out, view) {
       const r = view.result, w = r.winner;
@@ -272,21 +309,14 @@
         });
       });
       // Your own hand, tilted toward you.
-      for (const [id, base] of stacked) if (!view.mine.some((m) => m.id === id) || !view.mine.some((m) => m.id === base) || stacked.has(base)) stacked.delete(id);
-      const inRow = view.mine.filter((m) => !stacked.has(m.id));
-      const mine = view.seats[view.me], n = inRow.length, small = 0.78;
+      const mine = view.seats[view.me], n = view.mine.length, small = 0.78;
       const width = n * STEP + (view.gap ? 0.4 : 0) + mine.melds.reduce((x, m) => x + (m.tiles.length * W + 0.3) * small, 0);
       const k = Math.min(handScale, 22.5 / width);
       let u = (-width / 2 + STEP / 2) * k;
       slots0 = { x: u, step: STEP * k };
-      inRow.forEach(({ id, kind }, i) => {
-        if (view.gap && i === n - 1 && id === view.mine[view.mine.length - 1].id) u += 0.4 * k;
-        const spot = place(0, u, HAND_Y, HAND_V, handPose, k);
-        out.set('me:' + id, { ...spot, kind, mine: true });
-        const up = new T.Vector3(0, 1, 0).applyQuaternion(spot.quat);
-        view.mine.filter((m) => stacked.get(m.id) === id).forEach((m, level) => {
-          out.set('me:' + m.id, { ...spot, pos: spot.pos.clone().addScaledVector(up, H * k * (level + 1)), kind: m.kind, mine: true });
-        });
+      view.mine.forEach(({ id, kind }, i) => {
+        if (view.gap && i === n - 1) u += 0.4 * k;
+        out.set('me:' + id, { ...place(0, u, HAND_Y, HAND_V, handPose, k), kind, mine: true });
         u += STEP * k;
       });
       mine.melds.forEach((m, mi) => {
@@ -299,6 +329,7 @@
     // ---------- moving tiles ----------
     let lastWin = null, lastView = null, frame = 0, picked = null, hovered = null, drag = null;
     let ends = {}; // the two wall tiles you could take: { front, back }
+    let glowKey = null; // the one you should take
     const showSpot = new T.Vector3(), centerDir = new T.Vector3();
     let showScale = 2.4;
 
@@ -325,11 +356,7 @@
     function sync(view, { showcase = false, deal = false, fresh = false, win = null } = {}) {
       lastView = view;
       lastWin = win;
-      if (fresh || deal) stacked.clear();
-      const east = (view.dealer - view.me + 4) % 4;
-      if (view.phase === 'roll') rollDice([1, 6], east, true); // waiting on the table to be thrown
-      else if (view.diceCleared) dice.forEach((d) => { d.mesh.visible = false; d.roll = null; });
-      else if (view.dice && !dice[0].mesh.visible) rollDice(view.dice, east, true);
+      if (view.last || fresh) dice.forEach((d) => { d.mesh.visible = false; d.roll = null; });
       if (fresh) {
         // Everything goes back into four full walls.
         tiles.forEach((t, i) => {
@@ -394,9 +421,10 @@
       }
       if (drag && !drag.t.key) drag = null;
       picked = hovered = null;
-      const canGrab = (view.phase === 'draw' || view.phase === 'discard') && view.wallCount > 4;
+      const myDraw = view.options.some((o) => o.type === 'draw');
       const w = wallSlots(view);
-      ends = canGrab ? { front: 'w' + w.front, back: 'w' + w.back } : {};
+      ends = myDraw ? { front: 'w' + w.front, back: 'w' + w.back } : {};
+      glowKey = myDraw ? ends[view.fromBack ? 'back' : 'front'] : null;
       drawDial(view);
       wake();
     }
@@ -424,6 +452,35 @@
         d.mesh.quaternion.copy(d.end.quat).premultiply(new T.Quaternion().setFromAxisAngle(d.axis, (1 - e) * 13));
         if (x >= 1) d.roll = null; else busy = true;
       }
+      const next = glowKey && byKey(glowKey);
+      around(drawGlow, next);
+      arrow.visible = !!next && !drag;
+      if (next) {
+        const beat = calm.matches ? 0.5 : (Math.sin(now / 260) + 1) / 2;
+        drawGlow.material.opacity = 0.7 + beat * 0.3;
+        arrow.position.copy(next.to.pos).add(new T.Vector3(0, 1.7 + beat * 0.3, 0));
+        busy = busy || !calm.matches;
+      }
+      const v = lastView, thrown = v && v.last && byKey(`p${v.last.from}:${v.seats[v.last.from].pond.length - 1}`);
+      const winning = lastWin === 'zoom' && tiles.find((t) => t.key && t.to && t.to.win);
+      const lit = winning || thrown;
+      const name = lit ? (winning ? 'win' : lit.key) + ':' + v.handNo : '';
+      if (name !== flashed) { flashed = name; flashFrom = 0; }
+      // The clock starts once the tile has arrived where it is shown.
+      if (lit && !lit.move && !flashFrom) flashFrom = now;
+      const left = flashFrom ? Math.min(1, (1800 - (now - flashFrom)) / 800) : 0;
+      if (flash) flash.material = tileMat;
+      flash = left > 0 ? lit.mesh : null;
+      if (flash) {
+        flash.material = flashMat;
+        flashMat.color.copy(white).lerp(gold, left);
+        flashMat.emissiveIntensity = 0.3 * left;
+        busy = true;
+      }
+      around(pickGlow, picked);
+      const eyed = hovered || picked || (drag && drag.t);
+      const same = eyed && eyed.to && eyed.to.mine ? tiles.filter((t) => t.key && t.key[0] === 'p' && t.kind === eyed.kind && !(t.to && t.to.show)) : [];
+      matches.forEach((m, i) => around(m, same[i] || null));
       renderer.render(scene, camera);
       if (busy) wake();
     }
@@ -442,8 +499,6 @@
     };
     function hit(e) {
       aim(e);
-      const box = canvas.getBoundingClientRect();
-      if (dice.some((d) => d.mesh.visible && Math.hypot(e.clientX - box.left - screenOf(d.mesh.position).x, e.clientY - box.top - screenOf(d.mesh.position).y) < canvas.clientHeight * 0.045)) return { die: true };
       const r = canvas.getBoundingClientRect();
       let near = Math.max(26, canvas.clientHeight * 0.04), end = null;
       for (const key of Object.values(ends)) {
@@ -482,7 +537,6 @@
       if (e.button) return;
       const t = hit(e);
       if (!t) return;
-      if (t.die) return handlers.dice();
       canvas.setPointerCapture(e.pointerId);
       drag = { t, x: e.clientX, y: e.clientY, moved: false, wall: t.key === ends.front ? 'front' : t.key === ends.back ? 'back' : null, offset: new T.Vector3() };
       camera.getWorldDirection(centerDir);
@@ -493,8 +547,8 @@
     canvas.addEventListener('pointermove', (e) => {
       if (!drag) {
         const t = e.pointerType === 'mouse' ? hit(e) : null;
-        setHover(t && !t.die ? t : null);
-        canvas.style.cursor = !t ? '' : t.die ? 'pointer' : 'grab';
+        setHover(t);
+        canvas.style.cursor = t ? 'grab' : '';
         return;
       }
       if (!drag.moved && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 8) return;
@@ -506,55 +560,22 @@
       drag.t.move = null;
       drag.t.mesh.position.copy(p.add(drag.offset));
       drag.t.mesh.position.y = Math.max(drag.t.mesh.position.y, 0.9);
-      if (!drag.wall && e.clientY - canvas.getBoundingClientRect().top > handEdge()) makeRoom(drag.t);
+      if (!drag.wall && e.clientY - canvas.getBoundingClientRect().top > handTop()) makeRoom(drag.t);
       wake();
     });
     const canThrow = () => lastView.options.some((o) => o.type === 'discard');
     // Slide the other tiles over so the one you hold fits where you are pointing.
     function makeRoom(t) {
-      const mine = lastView.mine, held = mine.find((m) => 'me:' + m.id === t.key);
-      if (!held) return;
-      const back = stacked.delete(held.id); // it was piled up and is coming down
-      const row = mine.filter((m) => !stacked.has(m.id));
-      const from = row.indexOf(held);
-      const to = Math.max(0, Math.min(row.length - 1, Math.round((t.mesh.position.x - slots0.x) / slots0.step)));
-      if (from === to && !back) return;
-      if (from !== to) {
-        const other = row[to];
-        mine.splice(mine.indexOf(held), 1);
-        mine.splice(mine.indexOf(other) + (to > from ? 1 : 0), 0, held);
-        lastView.gap = false;
-      }
-      relayout(t);
-    }
-    function relayout(held) {
+      const mine = lastView.mine, from = mine.findIndex((m) => 'me:' + m.id === t.key);
+      const to = Math.max(0, Math.min(mine.length - 1, Math.round((t.mesh.position.x - slots0.x) / slots0.step)));
+      if (from < 0 || from === to) return;
+      mine.splice(to, 0, mine.splice(from, 1)[0]);
+      lastView.gap = false;
       for (const [key, spot] of layout(lastView, false)) {
         if (!key.startsWith('me:')) continue;
         const x = byKey(key);
-        if (x === held) x.to = spot; else send(x, spot, 0, true);
+        if (x === t) x.to = spot; else send(x, spot, 0, true);
       }
-    }
-    // Dropped just above a tile in your hand: put it on top of that one.
-    function stackOn(t, x, y) {
-      const held = lastView.mine.find((m) => 'me:' + m.id === t.key);
-      if (!held) return false;
-      const edge = handEdge();
-      for (const base of lastView.mine) {
-        if (base === held || stacked.has(base.id)) continue;
-        const b = byKey('me:' + base.id);
-        const p = screenOf(b.to.home || b.to.pos);
-        const tall = 2 * Math.abs(p.y - edge), wide = tall * 0.74;
-        const pile = [...stacked].filter(([id, under]) => under === base.id && id !== held.id).length;
-        if (Math.abs(x - p.x) > wide / 2 || y < edge - (pile + 1) * tall) continue;
-        // Anything already piled on the tile you hold moves over with it.
-        for (const [id, under] of stacked) if (under === held.id) stacked.set(id, base.id);
-        stacked.delete(held.id);
-        stacked.set(held.id, base.id);
-        relayout(null);
-        wake();
-        return true;
-      }
-      return false;
     }
     const handTop = () => screenOf(new T.Vector3(0, HAND_Y, HAND_V)).y - canvas.clientHeight * 0.11;
     canvas.addEventListener('pointerup', (e) => {
@@ -567,13 +588,8 @@
         if (!moved || y > handTop() - canvas.clientHeight * 0.06) return handlers.draw(wall);
       } else if (!moved) {
         if (canThrow()) return picked === t ? handlers.discard(t.key) : handlers.pick(t.key);
-      } else {
-        if (y < handEdge()) {
-          if (stackOn(t, e.clientX - canvas.getBoundingClientRect().left, y)) return;
-          if (canThrow()) return handlers.discard(t.key);
-        }
-        handlers.arranged();
-      }
+      } else if (y < handTop() && canThrow()) return handlers.discard(t.key);
+      else handlers.arranged();
       send(t, t.to, 0);
       wake();
     });

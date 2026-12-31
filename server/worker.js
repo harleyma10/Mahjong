@@ -1,8 +1,8 @@
 // The online version, for Cloudflare. The game's files are served as they are, and each room is one Durable Object.
 import { DurableObject } from 'cloudflare:workers';
 import roomFile from '../game/room.js';
+import freedomFile from '../game/freedom/room.js';
 
-const { Room } = roomFile;
 const LETTERS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // no 0, O, 1, I or L, which look alike
 const KEEP_EMPTY = 60 * 60 * 1000; // an empty room is deleted after an hour
 const SILENT = 75000; // pages say hello every 15 seconds, so this long without a word means they are gone
@@ -12,26 +12,32 @@ const newCode = () => [...crypto.getRandomValues(new Uint8Array(4))].map((b) => 
 export default {
   async fetch(request, env) {
     const { pathname } = new URL(request.url);
-    if (pathname === '/api/rooms' && request.method === 'POST') {
+    // Two games on one site: the proper one, and the no-rules one under /freedom/.
+    const freedom = pathname.startsWith('/freedom/');
+    const rooms = freedom ? env.FREEDOM_ROOMS : env.ROOMS;
+    const path = freedom ? pathname.slice('/freedom'.length) : pathname;
+    if (path === '/api/rooms' && request.method === 'POST') {
       for (let i = 0; i < 10; i++) {
         const code = newCode();
-        if (await env.ROOMS.getByName(code).open(code)) return Response.json({ code });
+        if (await rooms.getByName(code).open(code)) return Response.json({ code });
       }
       return new Response('Try again', { status: 503 });
     }
-    const match = pathname.match(/^\/api\/rooms\/([A-Z0-9]{4})\/ws$/);
+    const match = path.match(/^\/api\/rooms\/([A-Z0-9]{4})\/ws$/);
     if (match) {
       if (request.headers.get('Upgrade') !== 'websocket') return new Response('Expected a WebSocket', { status: 426 });
       // Only our own page may connect.
       const origin = request.headers.get('Origin');
       if (origin && new URL(origin).host !== new URL(request.url).host) return new Response('Not allowed', { status: 403 });
-      return env.ROOMS.getByName(match[1]).fetch(request);
+      return rooms.getByName(match[1]).fetch(request);
     }
     return new Response('Not found', { status: 404 });
   },
 };
 
 export class MahjongRoom extends DurableObject {
+  static Room = roomFile.Room;
+
   constructor(ctx, env) {
     super(ctx, env);
     this.sockets = [null, null, null, null];
@@ -44,7 +50,7 @@ export class MahjongRoom extends DurableObject {
   }
 
   make(code) {
-    this.room = new Room({
+    this.room = new this.constructor.Room({
       send: (seat, m) => { try { this.sockets[seat]?.send(JSON.stringify(m)); } catch { /* it is closing */ } },
       now: () => Date.now(),
       moved: (from, to) => { this.sockets[to] = this.sockets[from]; this.sockets[from] = null; },
@@ -120,4 +126,8 @@ export class MahjongRoom extends DurableObject {
     server.addEventListener('error', gone);
     return new Response(null, { status: 101, webSocket: client });
   }
+}
+
+export class FreedomRoom extends MahjongRoom {
+  static Room = freedomFile.Room;
 }

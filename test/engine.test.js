@@ -248,17 +248,6 @@ test('the winning hand is grouped into sets with the pair last', () => {
   assert.deepEqual(s.g.result.groups, [T('2m 3m 4m'), T('3m 4m 5m'), T('5m 6m 7m'), T('W W W'), T('N N')]);
 });
 
-test('anyone can take a tile any time, and then cannot win', () => {
-  const g = new Game(names, rng(1));
-  g.act(0, { type: 'roll' });
-  const front = g.wall[g.wall.length - 1];
-  g.act(2, { type: 'draw', end: 'front' });
-  assert.deepEqual([g.hands[2].length, g.hands[2][13], g.broken[2], g.turn], [14, front, true, 0]);
-  g.act(0, { type: 'draw', end: 'back' }); // again on your own turn
-  assert.deepEqual([g.broken[0], g.backTaken], [true, 1]);
-  assert.throws(() => g.act(1, { type: 'draw', end: 'middle' }));
-});
-
 test('win beats pong, pong beats eating', () => {
   const s = setup(1, '3m 4m 6p 6p E E R R 1s 2s 8s 9s 9s', '5m');
   s.g.hands[2] = T('5m 5m 1p 4p 7p 1s 4s 7s E S W N R');
