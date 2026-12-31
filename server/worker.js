@@ -47,6 +47,7 @@ export class MahjongRoom extends DurableObject {
     this.room = new Room({
       send: (seat, m) => { try { this.sockets[seat]?.send(JSON.stringify(m)); } catch { /* it is closing */ } },
       now: () => Date.now(),
+      moved: (from, to) => { this.sockets[to] = this.sockets[from]; this.sockets[from] = null; },
       setTimer: (ms) => { clearTimeout(this.timer); this.timer = ms === null ? null : setTimeout(() => this.room.tick(), ms); },
       save: () => { this.ctx.storage.put('room', JSON.parse(JSON.stringify(this.room))); },
     }, { code });
@@ -70,7 +71,8 @@ export class MahjongRoom extends DurableObject {
   async fetch() {
     const { 0: client, 1: server } = new WebSocketPair();
     server.accept();
-    let seat = null;
+    let joined = false;
+    const at = () => this.sockets.indexOf(server); // players can move seats in the waiting room
     const refuse = (text) => { server.send(JSON.stringify({ t: 'error', text })); server.close(1000, 'refused'); };
     let heard = Date.now();
     const watch = setInterval(() => {
@@ -80,10 +82,10 @@ export class MahjongRoom extends DurableObject {
     }, 15000);
     const gone = () => {
       clearInterval(watch);
-      if (seat === null || this.sockets[seat] !== server) return;
+      const seat = at();
+      if (seat < 0) return;
       this.sockets[seat] = null;
       this.room?.drop(seat);
-      seat = null;
     };
     server.addEventListener('message', ({ data }) => {
       heard = Date.now();
@@ -91,25 +93,25 @@ export class MahjongRoom extends DurableObject {
       let m;
       try { m = JSON.parse(data); } catch { return; }
       if (!m || m.t === 'ping') return;
-      if (seat === null) {
+      if (!joined) {
         if (m.t !== 'join') return;
         if (!this.room) return refuse('There is no room with that code.');
         // Keep the socket ready before joining, so the first update reaches it.
         const before = this.sockets.slice();
-        const got = this.room.join(m.name, typeof m.token === 'string' ? m.token : null);
+        const text = (v) => (typeof v === 'string' ? v : null);
+        const got = this.room.join(m.name, text(m.token), text(m.saved));
         if (got.error) return refuse(got.error);
-        seat = got.seat;
-        this.sockets[seat] = server;
-        before[seat]?.close(4001, 'opened somewhere else');
+        joined = true;
+        this.sockets[got.seat] = server;
+        before[got.seat]?.close(4001, 'opened somewhere else');
         server.send(JSON.stringify({ t: 'seat', token: got.token }));
-        return this.room.handle(seat, { t: 'hello' });
+        return this.room.handle(got.seat, { t: 'hello' });
       }
-      if (this.sockets[seat] !== server) return;
+      const seat = at();
+      if (seat < 0) return;
       if (m.t === 'leave') {
-        const was = seat;
-        this.sockets[was] = null;
-        seat = null;
-        this.room.leave(was);
+        this.sockets[seat] = null;
+        this.room.leave(seat);
         return server.close(1000, 'left');
       }
       this.room.handle(seat, m);

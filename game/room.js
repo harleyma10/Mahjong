@@ -6,7 +6,7 @@
 
   const WAIT = 30000; // thinking time after pressing Wait. Turns themselves have no time limit.
   const BOT_NAMES = ['Ana', 'Leo', 'Ming', 'Jun'];
-  const ONLINE = { claim: 5000, pause: 5000, bot: 800, botClaim: 1300, deal: 4700, next: 30000 };
+  const ONLINE = { claim: 5000, pause: 5000, bot: 800, botClaim: 1300, deal: 4700, next: Infinity };
   const ALONE = { claim: 5000, pause: 1300, bot: 750, botClaim: 1300, deal: 4700, next: Infinity };
   const INSTANT = { claim: Infinity, pause: 0, bot: 0, botClaim: 0, deal: 0, next: Infinity };
 
@@ -37,13 +37,15 @@
     restore(data) {
       this.s = data.s;
       if (data.game) this.game = Object.assign(Object.create(Game.prototype), data.game, { rng: this.rng });
-      this.s.seats.forEach((p) => { if (p) p.online = false; });
+      this.s.seats.forEach((p) => { if (p && !p.bot) p.online = false; });
       if (this.s.pausedAt === null) this.s.pausedAt = this.io.now();
     }
 
     // ---------- people ----------
-    isBot(seat) { const p = this.s.seats[seat]; return p.bot || !p.online; }
+    isBot(seat) { return this.s.seats[seat].bot; }
     anyoneHere() { return this.s.seats.some((p) => p && !p.bot && p.online); }
+    // Somebody is gone in the middle of a game. Nothing moves until they are back.
+    missing() { return this.s.phase === 'play' && this.s.seats.some((p) => p && !p.bot && !p.online); }
     fixHost() {
       const h = this.s.seats[this.s.host];
       if (h && !h.bot && h.online) return;
@@ -51,18 +53,23 @@
       if (next >= 0) this.s.host = next;
     }
 
-    join(name, token) {
-      const { seats } = this.s;
+    // token: the seat this tab had. saved: the last seat this browser had, which only counts while nobody is using it.
+    join(name, token, saved) {
+      const { seats, phase } = this.s;
       let seat = token ? seats.findIndex((p) => p && p.token === token) : -1;
+      if (seat < 0 && saved) seat = seats.findIndex((p) => p && !p.online && p.token === saved);
       if (seat < 0) {
-        seat = this.s.phase === 'lobby' ? seats.findIndex((p) => !p) : seats.findIndex((p) => p && p.bot);
+        if (phase === 'lobby') {
+          seat = seats.findIndex((p) => !p);
+          if (seat < 0) seat = seats.findIndex((p) => !p.online);
+        } else seat = seats.findIndex((p) => p && p.bot);
         if (seat < 0) return { error: 'This room is full.' };
         const id = [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, '0')).join('');
-        const bot = seats[seat];
+        const before = seats[seat];
         seats[seat] = { name: cleanName(name) || 'Player ' + (seat + 1), token: id, bot: false, online: true };
         if (this.game) {
           this.game.names[seat] = seats[seat].name;
-          this.announce(`${seats[seat].name} joined and took ${bot.name}'s seat from the bot`);
+          this.announce(`${seats[seat].name} joined and took ${before.name}'s seat from the bot`);
         }
       }
       seats[seat].online = true;
@@ -72,28 +79,38 @@
       return { seat, token: seats[seat].token };
     }
 
-    // The connection dropped. A bot plays for them until they come back.
+    // The connection dropped. Their seat waits for them.
     drop(seat) {
       const p = this.s.seats[seat];
       if (!p || p.bot) return;
       p.online = false;
       this.fixHost();
-      if (!this.anyoneHere()) this.pause();
+      if (this.missing() || !this.anyoneHere()) this.pause();
       this.changed();
     }
 
     leave(seat) {
-      if (this.s.phase === 'lobby') this.s.seats[seat] = null;
-      else Object.assign(this.s.seats[seat], { bot: true, online: true, token: null });
+      if (this.s.phase !== 'lobby') return this.drop(seat);
+      this.s.seats[seat] = null;
       this.fixHost();
       if (!this.anyoneHere()) this.pause();
       this.changed();
     }
 
+    // In the waiting room you can move to any free seat. Seat 0 is East.
+    sit(seat, to) {
+      const { s } = this;
+      if (s.phase !== 'lobby' || ![0, 1, 2, 3].includes(to) || to === seat || (s.seats[to] && s.seats[to].online)) return;
+      s.seats[to] = s.seats[seat];
+      s.seats[seat] = null;
+      if (s.host === seat) s.host = to;
+      if (this.io.moved) this.io.moved(seat, to);
+    }
+
     pause() { if (this.s.pausedAt === null) this.s.pausedAt = this.io.now(); }
     resume() {
       const { s } = this;
-      if (s.pausedAt === null) return;
+      if (s.pausedAt === null || this.missing()) return;
       const gap = this.io.now() - s.pausedAt;
       for (const k of ['thrownAt', 'readyAt', 'overAt']) if (s[k]) s[k] += gap;
       for (const k of Object.keys(s.waits)) s.waits[k] += gap;
@@ -107,6 +124,9 @@
       if (!m || typeof m !== 'object') return;
       if (m.t === 'start' && host && s.phase === 'lobby') this.start();
       else if (m.t === 'again' && host && s.phase === 'play' && this.game.finished()) this.toLobby();
+      else if (m.t === 'sit') this.sit(seat, m.seat);
+      else if (m.t === 'end' && host && this.missing()) { this.toLobby(); this.resume(); }
+      else if (m.t === 'reveal' && this.overShown()) s.revealed = true;
       else if (m.t === 'act') this.playerAct(seat, m.action);
       else if (m.t === 'wait') this.wait(seat);
       else if (m.t === 'next' && this.overShown() && !this.game.finished()) { if (!s.ready.includes(seat)) s.ready.push(seat); }
@@ -119,12 +139,14 @@
     toLobby() {
       const { s } = this;
       s.phase = 'lobby';
+      s.notice = null;
       s.seats = s.seats.map((p) => (p && !p.bot && p.online ? p : null));
       this.game = null;
     }
 
     start() {
       const { s } = this;
+      s.seats = s.seats.map((p) => (p && p.online ? p : null));
       const spare = BOT_NAMES.filter((n) => !s.seats.some((p) => p && p.name === n));
       s.seats = s.seats.map((p) => p || { name: spare.shift(), token: null, bot: true, online: true });
       this.game = new Game(s.seats.map((p) => p.name), this.rng, s.points);
@@ -133,7 +155,7 @@
     }
 
     newHand() {
-      Object.assign(this.s, { ready: [], overAt: 0, thrownAt: 0, readyAt: 0, waits: {}, turnKey: '' });
+      Object.assign(this.s, { ready: [], revealed: false, overAt: 0, thrownAt: 0, readyAt: 0, waits: {}, turnKey: '' });
       Object.assign(this.game.points, this.s.points);
     }
 
@@ -257,6 +279,8 @@
         Object.assign(view, { phase: 'claim', options: [], result: null, finished: false });
       }
       if (view.phase === 'claim') Object.assign(view, { turn: this.game.last.from, drawn: null, fromBack: false });
+      // Once a hand is over anyone can turn the leftover wall face up. Front of the wall first.
+      if (this.s.revealed && view.phase === 'over') view.wallTiles = [...this.game.wall].reverse();
       return view;
     }
 
@@ -277,7 +301,7 @@
           view: game ? this.viewFor(seat) : null,
           msLeft: game ? this.msLeft(seat) : null,
           waiting: Object.keys(s.waits).map(Number), throws: s.throws, calls: s.calls,
-          ready: s.ready, paused: s.pausedAt !== null, claimSeconds: this.speed.claim / 1000,
+          revealed: !!s.revealed, ready: s.ready, paused: s.pausedAt !== null, claimSeconds: this.speed.claim / 1000,
         });
       });
     }

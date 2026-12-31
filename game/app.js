@@ -6,7 +6,7 @@
   const $ = (id) => document.getElementById(id);
   const DIRECTIONS = ['East', 'South', 'West', 'North'];
   // Where each player's name goes, as you see the table: you, right, across, left.
-  const SPOTS = ['left:.75rem;bottom:9.5rem', 'right:.75rem;top:32%', 'left:15rem;top:.6rem', 'left:.75rem;top:32%'];
+  const SPOTS = ['left:.75rem;bottom:.75rem', 'right:.75rem;top:38%', 'left:50%;top:.4rem;transform:translateX(-50%);flex-direction:row;width:max-content', 'left:.75rem;top:38%'];
   const COLORS = ['#b3201a', '#8a4b9c', '#1f5aa6', '#5a5f57'];
   const SHOUTS = { pong: 'Pong!', chow: 'Chow!', kong: 'Kong!', win: 'Win!' };
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => '&#' + c.charCodeAt(0) + ';');
@@ -17,6 +17,9 @@
   const FAST = params.has('fast');
   const RESULT_WAIT = FAST ? 0 : 1800;
   const ROLL_STEP = FAST ? 0 : 1050;
+  const ZOOM_AT = 900;
+  let winHand = null, winAt = 0, winTimer = 0;
+  let peek = false; // looking at the winning hand again after the wall was revealed
   function seeded(seed) {
     return () => {
       seed = (seed + 0x6d2b79f5) | 0;
@@ -110,14 +113,14 @@
       ws = new WebSocket(new URL(`api/rooms/${code}/ws`, location.href.split('?')[0]).href.replace(/^http/, 'ws'));
       ws.onopen = () => {
         tries = 0;
-        me.send({ t: 'join', name: $('name').value, token: sessionStorage.getItem(tokenKey(code)) });
+        me.send({ t: 'join', name: $('name').value, token: sessionStorage.getItem(tokenKey(code)), saved: localStorage.getItem(tokenKey(code)) });
         if (mine) { me.send({ t: 'points', points: myPoints }); mine = false; }
       };
       ws.onmessage = (e) => {
         if (link !== me) return;
         const m = JSON.parse(e.data);
         if (m.t === 'state') { $('offline').hidden = true; receive(m); }
-        if (m.t === 'seat') { sessionStorage.setItem(tokenKey(code), m.token); sessionStorage.setItem('mahjong-room', code); }
+        if (m.t === 'seat') { sessionStorage.setItem(tokenKey(code), m.token); localStorage.setItem(tokenKey(code), m.token); sessionStorage.setItem('mahjong-room', code); }
         if (m.t === 'error') { sessionStorage.removeItem('mahjong-room'); goHome(); trouble(m.text); }
       };
       ws.onclose = (e) => {
@@ -136,7 +139,8 @@
 
   function goHome() {
     if (link) link.close();
-    link = state = picked = seenHand = dealtHand = clockEnds = null;
+    link = state = picked = seenHand = dealtHand = clockEnds = winHand = null;
+    clearTimeout(winTimer);
     rolling = false;
     clearTimeout(resultTimer);
     if (window.speechSynthesis) speechSynthesis.cancel();
@@ -148,7 +152,8 @@
     const { people, me, host, code } = state;
     const count = people.filter(Boolean).length;
     $('code').textContent = code;
-    $('seats').innerHTML = `<h2>${count} of 4 seats taken</h2>` + people.map((p, i) => `<div class="seat ${p ? '' : 'empty'}">${tile(27 + i, 48)}<div><b>${p ? esc(p.name) + (i === me ? ' (you)' : '') : 'Empty seat'}</b><span>${!p ? 'Waiting for a friend' : !p.online ? 'Lost connection' : i === host ? 'Host' : 'Ready'}</span></div></div>`).join('')
+    const mine = (i) => (i === me ? ' (you)' : '');
+    $('seats').innerHTML = `<h2>${count} of 4 seats taken</h2><p>Pick where you sit. East goes first.</p>` + people.map((p, i) => `<div class="seat ${p ? '' : 'empty'}">${tile(27 + i, 48)}<div><b>${p ? esc(p.name) + mine(i) : 'Empty seat'}</b><span>${DIRECTIONS[i]}${!p ? '' : !p.online ? ' · Lost connection' : i === host ? ' · Host' : ''}</span></div>${!p || !p.online ? `<button type="button" class="btn" data-sit="${i}">Sit here</button>` : ''}</div>`).join('')
       + (me === host ? `<button class="btn yellow" type="button" id="begin">${count === 4 ? 'Start the game' : `Start with ${4 - count} bot${count === 3 ? '' : 's'}`}</button>` : `<p>Waiting for ${esc(people[host] ? people[host].name : 'the host')} to start</p>`);
   }
 
@@ -169,7 +174,7 @@
     $('home').hidden = true;
     $('lobby').hidden = next.phase !== 'lobby';
     $('game').hidden = next.phase !== 'play';
-    if (next.phase === 'lobby') { seenHand = dealtHand = null; $('result').hidden = true; return renderLobby(); }
+    if (next.phase === 'lobby') { seenHand = dealtHand = winHand = null; $('result').hidden = true; return renderLobby(); }
     if (!stage) {
       try {
         stage = Table3D($('table'), {
@@ -219,10 +224,20 @@
   function update(deal = false, fresh = false) {
     if (rolling || !state || !state.view) return;
     const { view } = state;
-    const showcase = !!view.last && (view.phase === 'claim' || (view.phase === 'over' && view.result.winner !== null && !view.result.selfDraw));
+    const showcase = !!view.last && view.phase === 'claim';
+    // A win: the hand turns face up, then rises toward you. Revealing the wall puts it back down.
+    const won = view.phase === 'over' && view.result.winner !== null;
+    let win = null;
+    clearTimeout(winTimer);
+    if (won) {
+      if (winHand !== view.handNo) { winHand = view.handNo; winAt = performance.now() + (FAST ? 0 : ZOOM_AT); peek = false; }
+      const wait = winAt - performance.now();
+      win = wait <= 0 && (!state.revealed || peek) ? 'zoom' : 'flip';
+      if (wait > 0) winTimer = setTimeout(() => update(), wait);
+    } else winHand = null;
     picked = null;
     arrange(view);
-    stage.sync(view, { showcase, deal, fresh });
+    stage.sync(view, { showcase, deal, fresh, win });
     render(view, showcase);
     if (view.phase !== 'over') { resultAt = 0; return; }
     if (!resultAt) resultAt = performance.now() + RESULT_WAIT;
@@ -248,16 +263,23 @@
       const html = `${esc(view.seats[view.last.from].name)} threw<b>${nameOf(view.last.kind)}</b>`;
       if ($('call').innerHTML !== html) $('call').innerHTML = html;
     }
+    const gone = state.alone ? [] : state.people.filter((p) => p && !p.bot && !p.online).map((p) => p.name);
+    $('paused').hidden = !gone.length;
+    if (gone.length) {
+      $('paused').innerHTML = `<b>Game paused</b><span>Waiting for ${esc(gone.join(' and '))} to come back</span><span>They can rejoin with room code ${esc(state.code)}</span>`
+        + (state.me === state.host ? '<button type="button" class="btn" id="end">End game</button>' : '');
+    }
     $('info').innerHTML = `<b>Round ${view.round} of ${RULES.rounds}</b>East: ${esc(view.seats[view.dealer].name)}${state.alone ? '' : `<br>Room ${esc(state.code)}`}`;
     $('players').innerHTML = view.seats.map((s, i) => {
       const on = view.turn === i && view.phase !== 'over';
       const person = state.people[i];
       const shout = view.phase === 'claim' && state.waiting.includes(i) ? 'Wait!' : view.event && view.event.seat === i ? SHOUTS[view.event.type] : '';
-      const away = !person.online ? '<div class="lock">Bot is covering</div>' : person.bot && !state.alone ? '<div class="lock">Bot</div>' : '';
+      const away = person.bot ? (state.alone ? '' : '<div class="lock">Bot</div>') : person.online ? '' : '<div class="lock">Away</div>';
       return `<div class="player ${on ? 'on' : ''}" style="${SPOTS[(i - view.me + 4) % 4]}"><div class="face" style="background:${COLORS[i]}">${esc([...s.name][0].toUpperCase())}</div><div class="plate">${esc(s.name)} · ${DIRECTIONS[s.wind]}<span>${s.score} points</span></div>${s.lock === null ? '' : `<div class="lock">Only ${SUITS[s.lock]}</div>`}${away}${shout ? `<div class="shout">${shout}</div>` : ''}</div>`;
     }).join('');
     renderKeys(view);
     renderBar(view);
+    if (gone.length) $('bar').innerHTML = '';
   }
 
   // ---------- the clock ----------
@@ -334,7 +356,7 @@
     if (view.phase === 'claim' && opts.length) {
       html = '<span>Do you want it?</span>';
       for (const o of opts) {
-        if (o.type === 'win') html += button('Win', o, 'yellow');
+        if (o.type === 'win') html += button('Sik! 胡', o, 'yellow');
         if (o.type === 'pong') html += button('Pong', o, 'red');
         if (o.type === 'kong') html += button('Kong', o, 'red');
         if (o.type === 'chow') {
@@ -350,7 +372,7 @@
       html = picked === null ? `<span>${turn}</span>` : '';
       for (const o of opts) {
         if (o.type === 'roll') html = '<span>You are East</span>' + button('Roll the dice', o, 'yellow');
-        if (o.type === 'win') html += button('Win', o, 'yellow');
+        if (o.type === 'win') html += button('Sik! 胡', o, 'yellow');
         if (o.type === 'kong') html += button('Kong ' + nameOf(o.kind), o, 'red');
       }
       if (picked !== null && canDo('discard')) html = `<span>${nameOf(picked.kind)}</span>` + html + button('Discard', { type: 'discard' }, 'yellow');
@@ -361,27 +383,32 @@
 
   function renderResult(view) {
     const r = view.result;
+    const won = r.winner !== null;
     $('result').hidden = false;
+    $('result').classList.toggle('win', won);
     const waitingFor = state.people.map((p, i) => i).filter((i) => !state.people[i].bot && state.people[i].online && !state.ready.includes(i));
     const dead = view.seats.filter((_, i) => r.broken[i]).map((s) => esc(s.name)).join(', ');
     const next = view.finished ? '<button class="btn yellow" type="button" id="next">Final scores</button>'
       : state.ready.includes(view.me) ? `<p>Waiting for ${waitingFor.map((i) => esc(state.people[i].name)).join(', ') || 'the next hand'}</p>`
         : '<button class="btn yellow" type="button" id="next">Next hand</button>';
-    const buttons = (dead ? `<p>Xiao xiang gong this hand: ${dead}</p>` : '') + `<div class="go">${next}</div>`;
-    if (r.winner === null) {
-      $('result').innerHTML = `<div class="card"><h2>No winner</h2><p>The tiles ran out. Nobody pays, East stays the same, and the next win is worth ${state.points.tie} more.</p>${buttons}</div>`;
+    const reveal = !state.revealed && view.wallCount ? '<button class="btn" type="button" id="reveal">Reveal tiles</button>' : '';
+    if (!won) {
+      $('result').innerHTML = `<div class="card"><h2>No winner</h2><p>The tiles ran out. Nobody pays, East stays the same, and the next win is worth ${state.points.tie} more.</p>${dead ? `<p>Xiao xiang gong this hand: ${dead}</p>` : ''}<div class="go">${next}</div></div>`;
       return;
     }
     const name = (s) => esc(view.seats[s].name);
     const who = r.winner === view.me ? 'You win' : name(r.winner) + ' wins';
+    if (state.revealed && !peek) {
+      $('result').innerHTML = `<div class="card mini"><h2>${who} · ${r.total}</h2><button class="btn" type="button" id="peek">Show winning hand</button>${next}</div>`;
+      return;
+    }
     const how = r.selfDraw ? `Drew the winning tile. Everyone pays ${r.total}.` : `${r.from === view.me ? 'You' : name(r.from)} threw the winning tile and ${r.from === view.me ? 'pay' : 'pays'} ${r.total}.`;
-    $('result').innerHTML = `<div class="card"><h2>${who}</h2><p>${how}</p>
-      <div class="tiles"><div>${r.hand.map((k) => tile(k, 48)).join('')}</div><div>${tile(r.winTile, 48)}</div>${r.melds.map((m) => `<div>${m.tiles.map((k) => tile(k, 40)).join('')}</div>`).join('')}</div>
+    $('result').innerHTML = `<div class="card"><h2>${who}</h2><p>${how}${dead ? ` Xiao xiang gong: ${dead}.` : ''}</p>
       <div class="cols">
-        <div><h3>Bonus tiles</h3><div class="bonus">${r.bonus.map((b) => `<div class="${b.hit ? 'hit' : ''}">${tile(b.kind, 52)}</div>`).join('') || 'No tiles left to draw'}</div><p>${DIRECTIONS[r.wind]} scores on ${r.numbers.join(', ').replace(/, (\d)$/, ' and $1')}</p></div>
+        <div><h3>Bonus tiles</h3><div class="bonus">${r.bonus.map((b) => `<div class="${b.hit ? 'hit' : ''}">${tile(b.kind, 40)}</div>`).join('') || 'No tiles left to draw'}</div><p>${DIRECTIONS[r.wind]} scores on ${r.numbers.join(', ').replace(/, (\d)$/, ' and $1')}</p></div>
         <div><h3>Points</h3><dl>${r.lines.map((l) => `<dt>${l.label}</dt><dd>+${l.points}</dd>`).join('')}<dt class="total">Total</dt><dd class="total">${r.total}</dd></dl></div>
         <div><h3>Scores</h3><dl>${view.seats.map((s, i) => `<dt>${esc(s.name)}${r.change[i] ? ` (${signed(r.change[i])})` : ''}</dt><dd>${s.score}</dd>`).join('')}</dl></div>
-      </div>${buttons}</div>`;
+      </div><div class="go">${next}${reveal}${state.revealed ? '<button class="btn" type="button" id="peek">Back to the table</button>' : ''}</div></div>`;
   }
 
   function renderFinal() {
@@ -424,11 +451,15 @@
       goHome();
       return playAlone();
     }
+    if (e.target.id === 'reveal') { peek = false; return link.send({ t: 'reveal' }); }
+    if (e.target.id === 'peek') { peek = !peek; return update(); }
     if (e.target.id !== 'next') return;
     if (state.view.finished) return renderFinal();
     link.send({ t: 'next' });
   });
   $('lobby').addEventListener('click', async (e) => {
+    const seat = e.target.closest('[data-sit]');
+    if (seat) link.send({ t: 'sit', seat: Number(seat.dataset.sit) });
     if (e.target.id === 'begin') link.send({ t: 'start' });
     if (e.target.id === 'copy') {
       const url = location.href.split(/[?#]/)[0] + '?room=' + state.code;
@@ -439,11 +470,17 @@
   });
   function leaveTable() {
     link.send({ t: 'leave' });
-    if (state.code) { sessionStorage.removeItem(tokenKey(state.code)); sessionStorage.removeItem('mahjong-room'); }
+    const { code, phase } = state;
+    if (code) {
+      sessionStorage.removeItem('mahjong-room');
+      if (phase === 'lobby') { sessionStorage.removeItem(tokenKey(code)); localStorage.removeItem(tokenKey(code)); }
+    }
     goHome();
+    if (code && phase !== 'lobby') $('room-code').value = code; // your seat is still there
   }
+  $('paused').addEventListener('click', (e) => { if (e.target.id === 'end' && confirm('End this game for everyone? Scores will be lost.')) link.send({ t: 'end' }); });
   $('leave').addEventListener('click', () => {
-    if (confirm(state.alone ? 'Leave this game? Scores will be lost.' : 'Leave this game? A bot will take your seat.')) leaveTable();
+    if (confirm(state.alone ? 'Leave this game? Scores will be lost.' : 'Leave for now? The game pauses until you come back with the same room code.')) leaveTable();
   });
 
   $('name').value = localStorage.getItem('mahjong-name') || '';

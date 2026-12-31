@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Mahjong</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700&family=Noto+Sans+SC:wght@700&display=swap">
-<link rel="stylesheet" href="style.css?v=15">
+<link rel="stylesheet" href="style.css?v=16">
 </head>
 <body>
 <main id="stage">
@@ -47,19 +47,20 @@
     <div id="bar" aria-live="polite"></div>
     <div id="clock" role="timer" aria-label="Seconds left" hidden></div>
     <div id="keys"></div>
+    <div id="paused" role="status" hidden></div>
     <div id="result" hidden></div>
   </section>
   <div id="notice" class="toast" role="status" hidden></div>
-  <div id="offline" class="toast" role="alert" hidden>Connection lost. Getting you back in. A bot is playing for you.</div>
+  <div id="offline" class="toast" role="alert" hidden>Connection lost. Getting you back in. The game waits for you.</div>
 </main>
 <p id="rotate">Turn your phone sideways to play.</p>
 <dialog id="rules" aria-labelledby="rules-title"></dialog>
 <dialog id="points" aria-labelledby="points-title"></dialog>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
-<script src="engine.js?v=15"></script>
-<script src="room.js?v=15"></script>
-<script src="draw.js?v=15"></script>
-<script src="table3d.js?v=15"></script>
-<script src="app.js?v=15"></script>
+<script src="engine.js?v=16"></script>
+<script src="room.js?v=16"></script>
+<script src="draw.js?v=16"></script>
+<script src="table3d.js?v=16"></script>
+<script src="app.js?v=16"></script>
 </body>
 </html>

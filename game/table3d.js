@@ -212,10 +212,48 @@
     let handPose = STAND;
     const handScale = 1.45;
     let slots0 = { x: 0, step: 1 }; // where your first tile stands, and the distance to the next
-    function layout(view, showcase) {
+    // The winner's whole hand, lifted up in front of the camera.
+    function zoomWin(out, view) {
+      const r = view.result, w = r.winner;
+      let keys, winKey;
+      if (w === view.me) {
+        const mine = view.mine.map((m) => 'me:' + m.id);
+        if (r.selfDraw) {
+          const i = view.gap ? mine.length - 1 : view.mine.findIndex((m) => m.kind === r.winTile);
+          winKey = mine.splice(i, 1)[0];
+        }
+        keys = mine;
+      } else {
+        keys = r.hand.map((_, i) => `h${w}:${i}`);
+        if (r.selfDraw) winKey = `h${w}:${r.hand.length}`;
+      }
+      if (!r.selfDraw) winKey = `p${r.from}:${view.seats[r.from].pond.length - 1}`;
+      const groups = [keys, ...view.seats[w].melds.map((m, mi) => m.tiles.map((_, ti) => `m${w}:${mi}:${ti}`)), [winKey]];
+      const row = [];
+      let u = 0;
+      groups.forEach((g, gi) => {
+        if (gi) u += 0.45;
+        for (const key of g) { const to = out.get(key); if (to) { row.push([to, u]); u += STEP; } }
+      });
+      const width = u - STEP + W;
+      camera.getWorldDirection(centerDir);
+      const up = new T.Vector3(0, 1, 0).applyQuaternion(camera.quaternion), right = new T.Vector3(1, 0, 0).applyQuaternion(camera.quaternion);
+      const centre = new T.Vector3(0, 0.4, 0).addScaledVector(centerDir, -10).addScaledVector(up, 3);
+      const visible = 2 * camera.position.distanceTo(centre) * Math.tan((camera.fov * Math.PI) / 360) * camera.aspect;
+      const s = Math.min(1.9, (visible * 0.9) / width);
+      row.forEach(([to, x], i) => Object.assign(to, { pos: centre.clone().addScaledVector(right, (x - (width - W) / 2) * s), quat: camera.quaternion.clone(), scale: s, show: true, delay: i * 45 }));
+    }
+
+    // win: null, 'flip' (turned face up where they are) or 'zoom'
+    function layout(view, showcase, win) {
       const out = new Map();
       const { slots } = wallSlots(view);
-      for (const s of slots) out.set('w' + s, { ...wallSpot(s, view.breakAt), kind: null });
+      slots.forEach((s, i) => {
+        if (!view.wallTiles) return out.set('w' + s, { ...wallSpot(s, view.breakAt), kind: null });
+        // Revealed: each stack is laid out flat, the top tile outside and the bottom one inside, both face up.
+        const stack = (Math.floor(s / 2) + view.breakAt) % 68, seat = (4 - Math.floor(stack / 17)) % 4;
+        out.set('w' + s, { ...place((seat - view.me + 4) % 4, (6.72 - (stack % 17) * STEP) * 0.88, D * 0.43, s % 2 ? 7.0 : 8.25, FACE_UP, 0.86), kind: view.wallTiles[i], flip: true, delay: i * 7 });
+      });
       view.seats.forEach((seat, s) => {
         const side = (s - view.me + 4) % 4;
         seat.pond.forEach((kind, i) => {
@@ -260,7 +298,7 @@
     }
 
     // ---------- moving tiles ----------
-    let lastView = null, frame = 0, picked = null, hovered = null, drag = null;
+    let lastWin = null, lastView = null, frame = 0, picked = null, hovered = null, drag = null;
     let ends = {}; // the two wall tiles you could take: { front, back }
     let glowKey = null; // the one you should take
     const showSpot = new T.Vector3(), centerDir = new T.Vector3();
@@ -277,7 +315,7 @@
       const from = { pos: mesh.position.clone(), quat: mesh.quaternion.clone(), scale: mesh.scale.x };
       const far = from.pos.distanceTo(to.pos);
       if (far < 0.001 && from.quat.angleTo(to.quat) < 0.001 && Math.abs(from.scale - to.scale) < 0.001) { tile.move = null; return; }
-      tile.move = { from, to, start: performance.now() + delay, time: quick ? 130 : Math.min(480, 220 + far * 22), lift: quick || to.show ? 0 : Math.min(2.4, far * 0.16) };
+      tile.move = { from, to, start: performance.now() + delay, time: quick ? 130 : to.show && to.delay !== undefined ? 800 : Math.min(480, 220 + far * 22), lift: quick || to.show ? 0 : to.flip ? 1 : Math.min(2.4, far * 0.16) };
     }
     function show(tile, kind) {
       tile.kind = kind;
@@ -286,8 +324,9 @@
     }
 
     // Tiles that keep their place keep their mesh. Whatever left one spot flies to the spot that opened up.
-    function sync(view, { showcase = false, deal = false, fresh = false } = {}) {
+    function sync(view, { showcase = false, deal = false, fresh = false, win = null } = {}) {
       lastView = view;
+      lastWin = win;
       if (view.last || fresh) dice.forEach((d) => { d.mesh.visible = false; d.roll = null; });
       if (fresh) {
         // Everything goes back into four full walls.
@@ -306,7 +345,13 @@
           t.mesh.visible = true; t.move = null; t.to = spot;
         });
       }
-      const target = layout(view, showcase);
+      const target = layout(view, showcase, win);
+      // Your own winning hand lays down on the table first, then rises with the others.
+      if (win === 'flip' && view.result && view.result.winner === view.me) {
+        const mine = [...target].filter(([key]) => key.startsWith('me:'));
+        mine.forEach(([, to], i) => Object.assign(to, place(0, (i - (mine.length - 1) / 2) * STEP, D / 2, 10.4, FACE_UP)));
+      }
+      if (win === 'zoom') zoomWin(target, view);
       const free = [];
       const waiting = new Map(target);
       const dealt = new Map();
@@ -342,7 +387,7 @@
         if (drag && drag.t === t && !moved) t.to = to;
         else {
           if (drag && drag.t === t) drag = null;
-          send(t, to, deal && moved ? t.delay || 0 : 0);
+          send(t, to, deal && moved ? t.delay || 0 : to.delay || 0);
         }
       }
       if (drag && !drag.t.key) drag = null;
@@ -518,7 +563,7 @@
       camera.aspect = w / h;
       // Narrow windows step back so the whole table still fits.
       const back = Math.max(1, 1.62 / camera.aspect);
-      camera.position.set(0, 27 * back, 24 * back);
+      camera.position.set(0, 29.2 * back, 25.9 * back);
       camera.lookAt(0, 0, 2.2);
       camera.updateProjectionMatrix();
       camera.updateMatrixWorld();
@@ -526,7 +571,7 @@
       handPose = tilt(-slope * 0.92);
       camera.getWorldDirection(centerDir);
       showSpot.set(0, 0.4, 0).addScaledVector(centerDir, -9);
-      if (lastView) sync(lastView, { showcase: tiles.some((t) => t.to && t.to.show && t.key) });
+      if (lastView) sync(lastView, { win: lastWin, showcase: !lastWin && tiles.some((t) => t.to && t.to.show && t.key) });
       if (handlers.moved) handlers.moved();
     }
     new ResizeObserver(resize).observe(canvas);

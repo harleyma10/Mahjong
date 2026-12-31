@@ -172,16 +172,59 @@ test('host changes are announced and wait for the next hand', () => {
   assert.equal(t.room.game.scores[1], -5);
 });
 
-test('a bot covers a dropped player, who gets the same seat back', () => {
+test('the game stops while someone is gone, and only they get the seat back', () => {
   const t = four();
   t.room.handle(0, { t: 'start' });
-  t.room.drop(0);
+  t.room.leave(0);
   assert.equal(t.room.s.host, 1);
-  t.pass(6000);
-  assert.ok(t.room.game.dice, 'the bot rolled for them');
-  assert.match(t.room.join('Eve').error, /full/);
-  assert.equal(t.room.join('Harley', t.seats[0].token).seat, 0);
-  assert.equal(t.got[0].view.hand.length, t.room.game.hands[0].length);
+  t.pass(600000);
+  assert.equal(t.room.game.dice, null, 'no bot rolled for them');
+  assert.match(t.room.join('Harley').error, /full/);
+  assert.equal(t.room.join('Harley', null, t.seats[0].token).seat, 0);
+  t.room.handle(0, { t: 'act', action: { type: 'roll' } });
+  assert.equal(t.got[0].view.hand.length, 13);
+});
+
+test('a saved seat does not take over someone who is still sitting there', () => {
+  const t = table({ code: 'K7QM' });
+  const a = t.room.join('A');
+  assert.equal(t.room.join('A2', null, a.token).seat, 1);
+});
+
+test('the host can end a game when someone never comes back', () => {
+  const t = four();
+  t.room.handle(0, { t: 'start' });
+  t.room.handle(0, { t: 'end' });
+  assert.equal(t.got[0].phase, 'play');
+  t.room.drop(3);
+  t.room.handle(0, { t: 'end' });
+  assert.equal(t.got[0].phase, 'lobby');
+  assert.equal(t.got[0].paused, false);
+});
+
+test('you can pick a free seat before the game, and the host stays the host', () => {
+  const t = table({ code: 'K7QM' });
+  t.room.join('Harley');
+  t.room.join('Bea');
+  t.room.handle(0, { t: 'sit', seat: 1 });
+  assert.equal(t.room.s.seats[0].name, 'Harley');
+  t.room.handle(0, { t: 'sit', seat: 2 });
+  assert.deepEqual(t.room.s.seats.map((p) => p && p.name), [null, 'Bea', 'Harley', null]);
+  assert.equal(t.room.s.host, 2);
+});
+
+test('the leftover wall shows only after the hand is over and someone reveals it', () => {
+  const t = four();
+  t.room.handle(0, { t: 'start' });
+  t.room.handle(0, { t: 'act', action: { type: 'roll' } });
+  t.pass(5000);
+  t.room.handle(1, { t: 'reveal' });
+  assert.equal(t.got[1].view.wallTiles, undefined);
+  t.room.game.phase = 'over';
+  t.room.game.last = null;
+  t.room.game.result = { winner: null, broken: [false, false, false, false] };
+  t.room.handle(1, { t: 'reveal' });
+  assert.equal(t.got[3].view.wallTiles.length, 83);
 });
 
 test('the game pauses when everyone is gone, and survives a restart', () => {
@@ -196,9 +239,10 @@ test('the game pauses when everyone is gone, and survives a restart', () => {
   u.now = t.now + 3600000;
   u.room.restore(data);
   assert.equal(u.room.join('Bea', t.seats[1].token).seat, 1);
+  assert.equal(u.got[1].paused, true);
+  for (const s of [0, 2, 3]) u.room.join('x', t.seats[s].token);
+  assert.equal(u.got[1].paused, false);
   assert.deepEqual(u.got[1].view.hand, t.room.game.hands[1]);
-  u.pass(20000);
-  assert.ok(u.room.s.throws > 0);
 });
 
 test('alone: three bots join, and the clock can pause', () => {
