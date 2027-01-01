@@ -293,3 +293,14 @@ test('every score change is recorded', () => {
   assert.deepEqual(s.g.history, [{ round: 1, what: 'B won', change: s.g.result.change }]);
   assert.deepEqual(s.g.view(0).history, s.g.history);
 });
+
+test('gang shang kai hua: winning on the tile after a kong adds 3 on top of self draw', () => {
+  const s = setup(1, 'E E E 1m 1m 1m 2m 3m 4m 5m 5m 5m 9m', 'E');
+  s.throwIt();
+  s.g.act(1, { type: 'kong', kind: T('E')[0] });
+  s.g.wall[0] = s.g.wall[1] = T('9m')[0];
+  s.g.act(1, { type: 'draw', end: 'back' });
+  s.g.act(1, { type: 'win' });
+  const points = Object.fromEntries(s.g.result.lines.map((l) => [l.label, l.points]));
+  assert.deepEqual([points['Self draw'], points.Kong, points['Gang shang kai hua']], [9, 3, 3]);
+});

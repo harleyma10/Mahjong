@@ -520,7 +520,7 @@
     $('rules').innerHTML = `<h2 id="rules-title">Rules and points</h2>
     <h3>Ways to win</h3><ul><li>4 sets and a pair in one suit. Winds and dragons can be mixed in.</li><li>Pong pong hu: 4 pongs or kongs and a pair, in any suits</li><li>7 pairs, in any suits. Four of the same tile counts as 2 pairs.</li><li>Qing yi se: every tile in one suit, no winds or dragons</li><li>Shi san yao (13 orphans): every 1 and 9, every wind and every dragon, plus one more of any of them</li></ul>
     <h3>Taking tiles</h3><ul><li>Drag tiles left or right in your hand to put them in any order, at any time.</li><li>On your turn, take the next tile from the wall, where the last player took theirs. After a kong, take from the other end.</li><li>The glowing tile shows where to draw. You have to take it before you can throw.</li><li>Turns have no time limit.</li><li>When you can take a thrown tile, you have ${claimSeconds} seconds. Press Wait to get 30 seconds to think.</li><li>If you are next to draw, there is no countdown. Take your time, then take the tile or press Pass.</li><li>A win, pong or kong still goes ahead of someone who is waiting to eat.</li><li>Pong: 3 of the same, from anyone</li><li>Chow (eat): only from the player before you</li><li>Once you eat a suit, you can't eat or pong other suits. Winds and dragons are still fine.</li><li>To win after eating, your whole hand must be that suit, plus any winds and dragons.</li><li>If you already ponged a suit, you can't eat a different one.</li></ul>
-    <h3>Points</h3><ul><li>Any win: ${points.base}</li><li>Self draw: +${points.selfDraw}, and all 3 players pay</li><li>7 pairs: +${points.sevenPairs}</li><li>Qing yi se: +${points.oneSuit}</li><li>Shi san yao: +${points.orphans}</li><li>Each kong in the winning hand: +${points.kong}</li><li>These all stack. On a discard win, only the thrower pays.</li></ul>
+    <h3>Points</h3><ul><li>Any win: ${points.base}</li><li>Self draw: +${points.selfDraw}, and all 3 players pay</li><li>7 pairs: +${points.sevenPairs}</li><li>Qing yi se: +${points.oneSuit}</li><li>Shi san yao: +${points.orphans}</li><li>Each kong in the winning hand: +${points.kong}</li><li>Gang shang kai hua (win on the tile you take after a kong): +${points.kongDraw ?? POINTS.kongDraw}, on top of self draw</li><li>These all stack. On a discard win, only the thrower pays.</li></ul>
     <h3>East and rounds</h3><ul><li>East rolls two dice. Count that many players to the right, starting with East, to find the wall. Then count that many stacks in and deal from there.</li><li>A hand ends when ${RULES.bonusTiles} tiles are left. Those are never drawn.</li><li>If East wins or nobody does, East stays. If anyone else wins, East moves to the player on the right.</li><li>Each time East moves, a round ends. A game is ${RULES.rounds} rounds.</li><li>If nobody wins, the next win is worth +${points.tie}. More ties in a row add up.</li></ul>
     <h3>Bonus tiles</h3><ul><li>The winner draws ${RULES.bonusTiles} more tiles. Each match is +${points.bonusEach}.</li><li>${bonusText}</li><li>Any suit counts. Winds and dragons don't.</li><li>Directions go around to the right from whoever is East that hand.</li></ul>
     <form method="dialog"><button class="btn yellow">Close</button></form>`;
@@ -532,7 +532,7 @@
   // ---------- editing points ----------
   const POINT_LABELS = {
     base: 'Any win', selfDraw: 'Self draw', sevenPairs: '7 pairs', oneSuit: 'Qing yi se', orphans: 'Shi san yao',
-    kong: 'Each kong', bonusEach: 'Each matching bonus tile', tie: 'After a tie',
+    kong: 'Each kong', kongDraw: 'Gang shang kai hua', bonusEach: 'Each matching bonus tile', tie: 'After a tie',
   };
   let shownScores = null;
   // Every win, tie and penalty so far, one line each.
@@ -549,7 +549,7 @@
     const field = (id, label, value, min, note = '') => `<label for="${id}">${label}${note}</label><input id="${id}" name="${id}" type="number" inputmode="numeric" required step="1" min="${min}" max="99999" value="${value}">`;
     $('points').innerHTML = `<form method="dialog"><h2 id="points-title">Points</h2>
       <p>The first number is for any win. The rest are added on top. ${locked ? `Only the host, ${esc(state.people[state.host].name)}, can change them.` : state && !state.alone ? 'Everyone sees what you change. New values start with the next hand.' : 'Changes count from the next win.'}</p>
-      <div class="fields">${Object.keys(POINT_LABELS).map((k) => field('p-' + k, POINT_LABELS[k], now[k], 0, ['oneSuit', 'orphans'].includes(k) ? ` <small data-total="${k}"></small>` : '')).join('')}</div>
+      <div class="fields">${Object.keys(POINT_LABELS).map((k) => field('p-' + k, POINT_LABELS[k], now[k] ?? POINTS[k], 0, ['oneSuit', 'orphans'].includes(k) ? ` <small data-total="${k}"></small>` : '')).join('')}</div>
       ${shownScores ? `<h3>Players' scores</h3><div class="fields">${shownScores.map((n, i) => field('s-' + i, esc(state.view.seats[i].name), n, -99999)).join('')}</div>` : ''}
       ${historyTable()}
       <div class="go">${locked ? '' : '<button class="btn yellow" value="save">Save</button>'}<button class="btn" value="cancel" formnovalidate>${locked ? 'Close' : 'Cancel'}</button>${locked ? '' : '<button class="btn" type="button" id="usual">Usual points</button>'}</div></form>`;

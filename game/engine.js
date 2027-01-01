@@ -11,6 +11,7 @@
     oneSuit: 21, // qing yi se: 15 + 21 = 36
     orphans: 135, // shi san yao: 15 + 135 = 150
     kong: 3, // for each kong in the winning hand
+    kongDraw: 3, // gang shang kai hua: winning on the tile taken after a kong
     bonusEach: 3, // for each matching bonus tile
     tie: 3, // added to the next win for each tied hand before it
   };
@@ -199,6 +200,7 @@
     startDraw(fromBack) {
       this.drawn = null;
       this.fromBack = fromBack;
+      this.afterKong = false; // true once the replacement tile for a kong is in hand
       // The last tiles are never drawn. They are the winner's bonus tiles.
       if (this.wall.length <= RULES.bonusTiles) {
         this.phase = 'over';
@@ -213,6 +215,7 @@
       const back = end === 'back';
       this.drawn = back ? this.wall.shift() : this.wall.pop();
       if (back) this.backTaken++;
+      this.afterKong = back && this.fromBack;
       this.phase = 'discard';
     }
 
@@ -389,6 +392,7 @@
       if (info.orphans) lines.push({ label: 'Shi san yao', points: this.points.orphans });
       if (info.pairs) lines.push({ label: '7 pairs', points: this.points.sevenPairs });
       if (selfDraw) lines.push({ label: 'Self draw', points: this.points.selfDraw });
+      if (selfDraw && this.afterKong) lines.push({ label: 'Gang shang kai hua', points: this.points.kongDraw });
       const kongs = this.melds[seat].filter((m) => m.type === 'kong').length;
       if (kongs) lines.push({ label: 'Kong' + (kongs > 1 ? ', ' + kongs + ' x ' + this.points.kong : ''), points: kongs * this.points.kong });
       if (this.ties) lines.push({ label: 'After ' + (this.ties > 1 ? this.ties + ' ties' : 'a tie'), points: this.ties * this.points.tie });
