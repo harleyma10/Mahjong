@@ -184,3 +184,9 @@ button { cursor: pointer; }
 #start h1 { font-size: 2.9rem; }
 #start h1 span { display: block; transform: none; background: linear-gradient(#ffe7a0, #f2a63a); -webkit-background-clip: text; background-clip: text; color: transparent; text-shadow: none; }
 #start { gap: .45rem; }
+
+/* Smaller option buttons */
+#bar > div { gap: .4rem; min-height: 2rem; padding: .2rem .2rem .2rem .8rem; border-radius: .65rem; font-size: .95rem; }
+#bar > div.plain { padding-right: .8rem; }
+#bar .btn { min-height: 2.15rem; padding: 0 .75rem; border-radius: .5rem; font-size: .95rem; }
+#bar .eat { gap: .35rem; padding: 0 .4rem 0 .55rem; }

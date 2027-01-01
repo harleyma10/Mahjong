@@ -285,3 +285,12 @@ test('alone: three bots join, and the clock can pause', () => {
   t.room.handle(0, { t: 'pause', on: false });
   assert.equal(t.got[0].msLeft, null);
 });
+
+test('others are told how your tiles stand, and bad shapes are ignored', () => {
+  const t = four();
+  t.room.handle(0, { t: 'start' });
+  t.room.handle(1, { t: 'layout', spots: [[0, 10.7, 1, 0]] });
+  assert.deepEqual(t.got[2].layouts, { 1: [[0, 10.7, 1, 0]] });
+  t.room.handle(1, { t: 'layout', spots: [[999, 10.7, 1, 0]] });
+  assert.deepEqual(t.got[2].layouts, {});
+});

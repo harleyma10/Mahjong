@@ -180,7 +180,7 @@
     if (!stage) {
       try {
         stage = Table3D($('table'), {
-          pick, discard, dice: useDice, arranged: () => renderKeys(state.view), draw: (end, slot) => act(end === 'any' ? { type: 'draw', end, slot } : { type: 'draw', end }),
+          pick, discard, dice: useDice, arranged: () => { renderKeys(state.view); tellShape(); }, draw: (end, slot) => act(end === 'any' ? { type: 'draw', end, slot } : { type: 'draw', end }),
           take: (from, index) => link.send({ t: 'take', from, index }),
           give: (to, key) => { const t = tileOf(key); if (!t) return; thrownId = t.id; link.send({ t: 'give', to, kind: t.kind }); }, instant: FAST, moved: () => stage && placeLabels(),
         });
@@ -237,13 +237,26 @@
     } else winHand = null;
     picked = null;
     arrange(view);
+    view.layouts = state.layouts;
     stage.sync(view, { showcase, deal, fresh, win });
+    tellShape();
     render(view, showcase);
     if (view.phase !== 'over') { resultAt = 0; return; }
     if (!resultAt) resultAt = performance.now() + RESULT_WAIT;
     clearTimeout(resultTimer);
     if ($('again')) return renderFinal();
     resultTimer = setTimeout(() => { if (state && state.view && state.view.phase === 'over' && !$('again')) renderResult(state.view); }, Math.max(0, resultAt - performance.now()));
+  }
+
+  // Let the others see your stacks and fallen tiles.
+  let toldShape = 'null';
+  function tellShape() {
+    const { view } = state;
+    if (view.phase === 'over' || view.phase === 'roll') { toldShape = 'null'; return; }
+    const spots = stage.arrangement(view.hand, view.drawn);
+    if (JSON.stringify(spots) === toldShape) return;
+    toldShape = JSON.stringify(spots);
+    link.send({ t: 'layout', spots });
   }
 
   // Keep the labels next to the 3D things they belong to.
@@ -407,7 +420,7 @@
         if (o.type === 'kong') html += button('Kong', o, 'red');
         if (o.type === 'chow') {
           const set = [...o.use, view.last.kind].sort((a, b) => a - b);
-          html += button(`Chow <span>${set.map((k) => tile(k, 26)).join('')}</span>`, o, 'eat');
+          html += button(`Chow <span>${set.map((k) => tile(k, 19)).join('')}</span>`, o, 'eat');
         }
       }
       if (!state.waiting.includes(view.me) && state.msLeft !== null) html += '<button type="button" class="btn yellow" id="wait">Wait</button>';

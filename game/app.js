@@ -363,7 +363,7 @@
         if (o.type === 'kong') html += button('Kong', o, 'red');
         if (o.type === 'chow') {
           const set = [...o.use, view.last.kind].sort((a, b) => a - b);
-          html += button(`Chow <span>${set.map((k) => tile(k, 26)).join('')}</span>`, o, 'eat');
+          html += button(`Chow <span>${set.map((k) => tile(k, 19)).join('')}</span>`, o, 'eat');
         }
       }
       if (!state.waiting.includes(view.me) && state.msLeft !== null) html += '<button type="button" class="btn yellow" id="wait">Wait</button>';

@@ -153,3 +153,9 @@ button { cursor: pointer; }
 .history th, .history td { padding: .25rem .3rem; text-align: right; border-bottom: 1px solid #c3cfc7; }
 .history th[scope="row"] { text-align: left; font-weight: 500; }
 .history tfoot { font-weight: 700; }
+
+/* Smaller option buttons */
+#bar > div { gap: .4rem; min-height: 2rem; padding: .2rem .2rem .2rem .8rem; border-radius: .65rem; font-size: .95rem; }
+#bar > div.plain { padding-right: .8rem; }
+#bar .btn { min-height: 2.15rem; padding: 0 .75rem; border-radius: .5rem; font-size: .95rem; }
+#bar .eat { gap: .35rem; padding: 0 .4rem 0 .55rem; }

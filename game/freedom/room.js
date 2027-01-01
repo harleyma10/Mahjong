@@ -137,6 +137,7 @@
       else if (m.t === 'give') { if (this.canSneak()) this.game.giveBack(seat, m.to, m.kind); }
       else if (m.t === 'catch') this.catchThief(seat, m.who);
       else if (m.t === 'wait') this.wait(seat);
+      else if (m.t === 'layout' && this.game) this.setLayout(seat, m.spots);
       else if (m.t === 'next' && this.overShown() && !this.game.finished()) { if (!s.ready.includes(seat)) s.ready.push(seat); }
       else if (m.t === 'points' && host) this.setPoints(seat, m);
       else if (m.t === 'pause' && s.alone) { if (m.on) this.pause(); else this.resume(); }
@@ -163,7 +164,7 @@
     }
 
     newHand() {
-      Object.assign(this.s, { ready: [], accusations: [], revealed: false, diceCleared: false, overAt: 0, thrownAt: 0, readyAt: 0, waits: {}, turnKey: '' });
+      Object.assign(this.s, { ready: [], accusations: [], layouts: {}, revealed: false, diceCleared: false, overAt: 0, thrownAt: 0, readyAt: 0, waits: {}, turnKey: '' });
       Object.assign(this.game.points, this.s.points);
     }
 
@@ -208,6 +209,14 @@
       if (!result) return;
       said.push(result);
       this.announce(`${game.names[by]} called out ${game.names[who]}: ${result.right ? 'caught!' : 'wrong!'}`);
+    }
+
+    // How a player's tiles are standing. Only positions, never which tile is which face.
+    setLayout(seat, spots) {
+      const fine = (p) => Array.isArray(p) && p.length === 4 && p.every(Number.isFinite) && Math.abs(p[0]) <= 12 && p[1] >= 0 && p[1] <= 13 && Number.isInteger(p[2]) && p[2] >= 0 && p[2] <= 20;
+      const layouts = this.s.layouts || (this.s.layouts = {});
+      if (Array.isArray(spots) && spots.length <= 24 && spots.every(fine)) layouts[seat] = spots.map((p) => [...p]);
+      else delete layouts[seat];
     }
 
     wait(seat) {
@@ -336,6 +345,7 @@
           msLeft: game ? this.msLeft(seat) : null,
           waiting: Object.keys(s.waits).map(Number), throws: s.throws, calls: s.calls,
           accusations: s.accusations || [],
+          layouts: s.layouts || {},
           revealed: !!s.revealed, ready: s.ready, paused: s.pausedAt !== null, claimSeconds: this.speed.claim / 1000,
         });
       });

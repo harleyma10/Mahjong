@@ -222,6 +222,33 @@
     const WIDE = W * SIZE, TALL = H * SIZE;
     const REACH = 0.38 * WIDE; // how far off the middle of its support a tile can sit before it tips
     const sameRow = (a, b) => Math.abs(a.z - b.z) < 0.4;
+    const GAP = WIDE + 0.01, DEEP = 1.45; // room each tile takes up along a row, and between rows
+    const LEFT = -11.4, NEAR = 9.2, FAR = 11.4;
+    let rightEnd = 11.2; // your pongs and chows take up the space past this
+    // Tiles are solid. Putting one down nudges its neighbours along until nothing overlaps.
+    function nudge(p) {
+      const row = [...spots.values()].filter((q) => q !== p && q.level === p.level && Math.abs(q.z - p.z) < DEEP);
+      if (row.length) p.z = row.reduce((a, b) => (Math.abs(b.x - p.x) < Math.abs(a.x - p.x) ? b : a)).z;
+      let edge = p.x;
+      for (const q of row.filter((q) => q.x >= p.x).sort((a, b) => a.x - b.x)) edge = q.x = Math.max(q.x, edge + GAP);
+      edge = p.x;
+      for (const q of row.filter((q) => q.x < p.x).sort((a, b) => b.x - a.x)) edge = q.x = Math.min(q.x, edge - GAP);
+      const all = [...row, p].sort((a, b) => b.x - a.x);
+      edge = rightEnd + GAP;
+      for (const q of all) edge = q.x = Math.min(q.x, edge - GAP);
+      edge = LEFT - GAP;
+      for (const q of all.reverse()) edge = q.x = Math.max(q.x, edge + GAP);
+    }
+    // Where your tiles are, in the order the table keeps your hand, so the others can see them too.
+    function arrangement(hand, drawn) {
+      const left = [...lastView.mine];
+      const order = (drawn === null ? hand : [...hand, drawn]).map((kind) => left.splice(left.findIndex((m) => m.kind === kind), 1)[0]);
+      const list = order.map((m) => m && spots.get(m.id));
+      if (!list.every(Boolean) || !list.some((p) => p.level || p.flat)) return null; // a plain row needs no telling
+      const r = (n) => Math.round(n * 100) / 100;
+      return list.map((p) => [r(p.x), r(p.z), p.level, p.flat ? 1 : 0]);
+    }
+
     // Anything that is no longer balanced topples onto the table, along with whatever was resting on it.
     function settle() {
       for (let again = true; again;) {
@@ -236,7 +263,8 @@
           const lo = Math.min(...under.map((q) => q.x)), hi = Math.max(...under.map((q) => q.x));
           if (!under.length || middle < lo - REACH || middle > hi + REACH) {
             const side = under.length && middle < lo ? -1 : 1;
-            Object.assign(p, { flat: true, level: 0, x: Math.max(-11.4, Math.min(11.4, p.x + side * WIDE * 0.7)), z: p.z - 1.35 });
+            Object.assign(p, { flat: true, level: 0, x: p.x + side * WIDE * 0.7, z: Math.max(NEAR, p.z - 1.5) });
+            nudge(p);
             again = true;
             break;
           }
@@ -328,8 +356,17 @@
         const total = seat.count + (seat.hasDrawn ? 1.3 : 0);
         const meldWidth = seat.melds.length * (3 * W + 0.25);
         let u = -(total * STEP + meldWidth + 0.3) / 2 + STEP / 2;
+        const told = !open && view.layouts && view.layouts[s];
+        const shape = told && told.length === seat.count + (seat.hasDrawn ? 1 : 0) ? told : null;
         for (let i = 0; i < seat.count + (seat.hasDrawn ? 1 : 0); i++) {
           if (i === seat.count) u += 0.3 * STEP;
+          if (shape) {
+            // Stacked or fallen, just as its owner left it, but never showing the face.
+            const [x, z, level, flat] = shape[i], v = 10.5 + (z - ROW_Z) / SIZE;
+            out.set(`h${s}:${i}`, flat ? { ...place(side, x / SIZE, D / 2, v, FACE_DOWN), kind: null, flip: true } : { ...place(side, x / SIZE, H / 2 + level * H, v, STAND), kind: null });
+            u += STEP;
+            continue;
+          }
           const kind = open ? (i < seat.count ? open.hand[i] : open.winTile) : null;
           out.set(`h${s}:${i}`, open ? { ...place(side, u, D / 2, 10.4, FACE_UP), kind } : { ...place(side, u, H / 2, 10.5, STAND), kind });
           u += STEP;
@@ -347,6 +384,7 @@
       // Your pongs, chows and kongs sit at the right end of your side, out of the way of your hand.
       const small = 0.8, wide = mine.melds.reduce((x, m) => x + (m.tiles.length * W + 0.3) * small, 0);
       const edge = 11.8 - wide;
+      rightEnd = Math.min(11.2, edge - step / 2);
       view.mine.forEach(({ id }, i) => {
         if (spots.has(id)) return;
         let x = (i - (n - 1) / 2) * step + (view.gap && i === n - 1 ? 0.4 : 0), z = ROW_Z;
@@ -357,7 +395,9 @@
           const limit = Math.min(11.2, edge - step / 2);
           if (x > limit) { x = limit; z = ROW_Z - 1.6; }
         }
-        spots.set(id, { x, z, level: 0, flat: false });
+        const at = { x, z, level: 0, flat: false };
+        spots.set(id, at);
+        nudge(at);
       });
       settle();
       view.mine.forEach(({ id, kind }) => {
@@ -603,13 +643,16 @@
       }
       aim(e);
       const base = supportAt(id);
-      if (base) spots.set(id, { x: base.x, z: base.q.z, level: base.q.level + 1, flat: false });
+      let at;
+      if (base) at = { x: base.x, z: base.q.z, level: base.q.level + 1, flat: false };
       else {
         const p = ray.ray.intersectPlane(level, new T.Vector3());
         if (!p) return send(t, t.to, 0);
         if (p.z < MIDDLE) return canThrow() ? handlers.discard(t.key) : (send(t, t.to, 0), wake());
-        spots.set(id, { x: Math.max(-11.4, Math.min(11.4, p.x)), z: Math.min(11.6, p.z), level: 0, flat: false });
+        at = { x: p.x, z: Math.max(NEAR, Math.min(FAR, p.z)), level: 0, flat: false };
       }
+      spots.set(id, at);
+      nudge(at);
       relayout();
       handlers.arranged();
     }
@@ -662,6 +705,6 @@
     const handEdge = () => screenOf(new T.Vector3(0, H * SIZE, ROW_Z)).y; // top of your front row, for the buttons
     const endPoint = (end) => screenOf(byKey('w' + wallSlots(lastView)[end]).to.pos);
     const tidy = () => spots.clear();
-    return { tidy, sync, pick, rollDice, screenOf, showSpot, handEdge, endPoint };
+    return { arrangement, tidy, sync, pick, rollDice, screenOf, showSpot, handEdge, endPoint };
   };
 })();
