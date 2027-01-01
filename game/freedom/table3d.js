@@ -15,7 +15,7 @@
     renderer.shadowMap.type = T.PCFSoftShadowMap;
     const scene = new T.Scene();
     const color = (c) => new T.Color(c).convertSRGBToLinear();
-    scene.background = color('#5e0d0a');
+    scene.background = color('#1c070b');
     const camera = new T.PerspectiveCamera(36, 1, 1, 200);
 
     // ---------- room and table ----------
@@ -65,10 +65,37 @@
       side.rotation.y = Math.PI / 2;
       side.castShadow = true;
     }
-    const floor = new T.Mesh(new T.PlaneGeometry(160, 160), new T.MeshStandardMaterial({ color: color('#8a1611'), roughness: 1 }));
+    const floor = new T.Mesh(new T.PlaneGeometry(160, 160), new T.MeshStandardMaterial({ color: color('#33090c'), roughness: 1 }));
     floor.rotation.x = -Math.PI / 2;
     floor.position.y = -7;
     scene.add(floor);
+
+    // ---------- dragons ----------
+    // Gold rings and the character for dragon, woven into the felt.
+    const motif = texture(1024, 1024, (g) => {
+      g.strokeStyle = g.fillStyle = 'rgba(242,193,78,.3)';
+      for (const [r, w] of [[500, 10], [470, 3], [250, 5]]) { g.lineWidth = w; g.beginPath(); g.arc(512, 512, r, 0, 7); g.stroke(); }
+      g.lineWidth = 4;
+      for (let i = 0; i < 60; i++) {
+        const a = (i / 60) * Math.PI * 2;
+        g.beginPath(); g.arc(512 + Math.cos(a) * 435, 512 + Math.sin(a) * 435, 32, a - 1.6, a + 1.6); g.stroke();
+      }
+      g.font = "700 120px 'Noto Sans SC', 'Microsoft YaHei', sans-serif"; g.textAlign = 'center'; g.textBaseline = 'middle';
+      for (let i = 0; i < 4; i++) { g.save(); g.translate(512, 512); g.rotate(i * Math.PI / 2 + Math.PI / 4); g.fillText('龍', 0, 340); g.restore(); }
+    });
+    const woven = new T.Mesh(new T.PlaneGeometry(15, 15), new T.MeshStandardMaterial({ map: motif, transparent: true, roughness: 1, depthWrite: false }));
+    woven.rotation.x = -Math.PI / 2;
+    woven.position.y = 0.01;
+    woven.receiveShadow = true;
+    scene.add(woven);
+    // One dragon coils along each side of the table, chasing a pearl at the far end.
+    for (const [side, look] of [[-1, Dragons.RED], [1, Dragons.JADE]]) {
+      const points = [[14.6, 0.6, 12], [13.6, 1.2, 8.5], [15, 0.7, 5.5], [13.7, 2, 2.8], [15, 0.8, 0], [13.7, 1.8, -2.5], [14.6, 1.4, -4.8], [13.9, 2.4, -6.5]];
+      scene.add(Dragons.makeDragon(T, { ...look, points: points.map(([x, y, z]) => [x * side, y, z]), facing: [side * 5, 6, 2] }));
+    }
+    const pearl = Dragons.makePearl(T);
+    pearl.position.set(0, 2.2, -14);
+    scene.add(pearl);
 
     // ---------- center console ----------
     const dial = document.createElement('canvas');

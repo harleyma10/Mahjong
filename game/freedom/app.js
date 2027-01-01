@@ -641,6 +641,10 @@
   $('full').addEventListener('click', () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()));
   document.addEventListener('fullscreenchange', () => { $('full').textContent = document.fullscreenElement ? 'Exit full screen' : 'Full screen'; });
 
+  if (window.THREE) {
+    try { Dragons.portrait(THREE, $('dragon-art')); } catch (err) { console.error(err); }
+  }
+
   // Text and buttons grow with the window. The 3D table fits itself.
   function fit() {
     document.documentElement.style.fontSize = Math.max(7, 16 * Math.min(innerWidth / 1280, innerHeight / 720)) + 'px';
