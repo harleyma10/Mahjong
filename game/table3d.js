@@ -229,9 +229,10 @@
       return { slots, front: slots[0], back: last % 2 && slots.includes(last - 1) ? last - 1 : last };
     }
 
-    const HAND_Y = 1.6, HAND_V = 13.1;
-    let handPose = STAND;
-    const handScale = 1.45;
+    // Your hand stands on the felt, leaning back a little so you can read it.
+    const handScale = 1.2;
+    const HAND_Y = (H / 2) * handScale, HAND_V = 10.7;
+    const handPose = tilt(-0.55);
     let slots0 = { x: 0, step: 1 }; // where your first tile stands, and the distance to the next
     // The winner's whole hand, lifted up in front of the camera.
     function zoomWin(out, view) {
@@ -308,7 +309,7 @@
           u += 3 * W + 0.25;
         });
       });
-      // Your own hand, tilted toward you.
+      // Your own hand, standing on the table, with your pongs and kongs laid face up beside it.
       const mine = view.seats[view.me], n = view.mine.length, small = 0.78;
       const width = n * STEP + (view.gap ? 0.4 : 0) + mine.melds.reduce((x, m) => x + (m.tiles.length * W + 0.3) * small, 0);
       const k = Math.min(handScale, 22.5 / width);
@@ -321,7 +322,7 @@
       });
       mine.melds.forEach((m, mi) => {
         u += 0.3 * small * k;
-        m.tiles.forEach((kind, ti) => { out.set(`m${view.me}:${mi}:${ti}`, { ...place(0, u - 0.1 * k, HAND_Y - 0.12, HAND_V, handPose, k * small), kind }); u += W * small * k; });
+        m.tiles.forEach((kind, ti) => { out.set(`m${view.me}:${mi}:${ti}`, { ...place(0, u - 0.1 * k, (D / 2) * k * small, HAND_V, FACE_UP, k * small), kind }); u += W * small * k; });
       });
       return out;
     }
@@ -610,8 +611,6 @@
       camera.lookAt(0, 0, 2.2);
       camera.updateProjectionMatrix();
       camera.updateMatrixWorld();
-      const slope = Math.atan2(camera.position.y - HAND_Y, camera.position.z - HAND_V);
-      handPose = tilt(-slope * 0.92);
       camera.getWorldDirection(centerDir);
       showSpot.set(0, 0.4, 0).addScaledVector(centerDir, -9);
       if (lastView) sync(lastView, { win: lastWin, showcase: !lastWin && tiles.some((t) => t.to && t.to.show && t.key) });

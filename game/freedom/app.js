@@ -287,7 +287,7 @@
     return { middle: 'took from the middle of the wall', end: 'took from the wrong end of the wall', turn: 'took from the wall out of turn', nodraw: 'threw without taking a tile', throw: 'threw out of turn' }[what];
   }
   function cheatBox(view) {
-    const said = state.accusations.map((a) => `<p>${esc(view.seats[a.by].name)} said ${esc(view.seats[a.who].name)} ${cheatText(a.what, view)}. ${a.right ? `<b>Caught!</b> ${esc(view.seats[a.who].name)} pays ${a.amount}.` : `<b>Wrong.</b> ${esc(view.seats[a.by].name)} pays ${a.amount}.`}</p>`).join('');
+    const said = state.accusations.map((a) => `<p>${esc(view.seats[a.by].name)} said ${esc(view.seats[a.who].name)} ${cheatText(a.what, view)}. ${a.right ? `<b>Caught!</b> ${esc(view.seats[a.who].name)} pays ${a.amount}.` : `<b>Wrong.</b> ${esc(view.seats[a.by].name)} ${a.by === view.me ? 'pay' : 'pays'} ${a.amount}.`}</p>`).join('');
     if (state.accusations.some((a) => a.by === view.me)) return `<div class="cheat">${said}</div>`;
     const who = view.seats.map((s, i) => (i === view.me ? '' : `<option value="${i}" ${picks.who === String(i) ? 'selected' : ''}>${esc(s.name)}</option>`)).join('');
     const whats = ['middle', 'end', 'turn', 'nodraw', 'throw', ...[0, 1, 2, 3].map((i) => 'hand:' + i)];
