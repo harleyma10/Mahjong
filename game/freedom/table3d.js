@@ -480,18 +480,16 @@
       const t = hit(e);
       if (!t) return;
       if (t.die) return handlers.dice();
-      if (t.key[0] === 'h') {
-        const [seat, index] = t.key.slice(1).split(':').map(Number);
-        return handlers.take(seat, index);
-      }
       canvas.setPointerCapture(e.pointerId);
-      drag = { t, x: e.clientX, y: e.clientY, moved: false, wall: t.key[0] === 'w' ? Number(t.key.slice(1)) : null };
+      // Someone else's tile stays face down while you drag it. It is only yours once you let go on your side.
+      const their = t.key[0] === 'h' ? t.key.slice(1).split(':').map(Number) : null;
+      drag = { t, their, x: e.clientX, y: e.clientY, moved: false, wall: t.key[0] === 'w' ? Number(t.key.slice(1)) : null };
     });
     canvas.addEventListener('pointermove', (e) => {
       if (!drag) {
         const t = e.pointerType === 'mouse' ? hit(e) : null;
         setHover(t && !t.die && t.to.mine ? t : null);
-        canvas.style.cursor = !t ? '' : t.die || (t.key && t.key[0] === 'h') ? 'pointer' : 'grab';
+        canvas.style.cursor = !t ? '' : t.die ? 'pointer' : 'grab';
         return;
       }
       if (!drag.moved && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 8) return;
@@ -512,6 +510,20 @@
     function putDown(e, t) {
       const id = lastView.mine.find((m) => 'me:' + m.id === t.key)?.id;
       if (id === undefined) return;
+      // Dropped on another player's row: slip it into their hand, if you took from them.
+      const r = canvas.getBoundingClientRect(), near = canvas.clientHeight * 0.06;
+      const row = tiles.find((x) => {
+        if (!x.key || x.key[0] !== 'h') return false;
+        const p = screenOf(x.to.pos);
+        return Math.hypot(e.clientX - r.left - p.x, e.clientY - r.top - p.y) < near;
+      });
+      if (row) {
+        const seat = Number(row.key.slice(1).split(':')[0]);
+        send(t, t.to, 0);
+        wake();
+        if (lastView.owes.includes(seat)) handlers.give(seat, t.key);
+        return;
+      }
       aim(e);
       const others = tiles.filter((x) => x !== t && x.key && x.key.startsWith('me:'));
       const under = ray.intersectObjects(others.map((x) => x.mesh))[0];
@@ -530,9 +542,17 @@
     }
     canvas.addEventListener('pointerup', (e) => {
       if (!drag) return;
-      const { t, moved, wall } = drag;
+      const { t, their, moved, wall } = drag;
       drag = null;
       canvas.style.cursor = '';
+      if (their) {
+        aim(e);
+        const p = ray.ray.intersectPlane(level, new T.Vector3());
+        send(t, t.to, 0);
+        wake();
+        if (moved && p && p.z >= MIDDLE && Math.abs(p.x) < 9.5) handlers.take(their[0], their[1]);
+        return;
+      }
       if (wall !== null) {
         const w = wallSlots(lastView);
         send(t, t.to, 0);
@@ -568,6 +588,7 @@
     // Screen height of the top edge of your hand, so the buttons can sit just above it.
     const handEdge = () => screenOf(new T.Vector3(0, H * SIZE, ROW_Z)).y; // top of your front row, for the buttons
     const endPoint = (end) => screenOf(byKey('w' + wallSlots(lastView)[end]).to.pos);
-    return { sync, pick, rollDice, screenOf, showSpot, handEdge, endPoint };
+    const tidy = () => spots.clear();
+    return { tidy, sync, pick, rollDice, screenOf, showSpot, handEdge, endPoint };
   };
 })();

@@ -167,11 +167,11 @@ test('xiao xiang gong: wrong end or no draw means that hand cannot win', () => {
   assert.deepEqual(right.g.cheats, []);
   const wrong = ready();
   wrong.g.act(1, { type: 'draw', end: 'front' });
-  assert.deepEqual(wrong.g.cheats, [{ by: 1, what: 'end' }]);
+  assert.deepEqual(wrong.g.cheats.map((c) => c.what), ['end']);
   assert.ok(wrong.types().includes('win')); // cheating only costs you if you are called out
   const forgot = ready();
   forgot.g.act(1, { type: 'discard', kind: T('5m')[0] });
-  assert.deepEqual(forgot.g.cheats, [{ by: 1, what: 'nodraw' }]);
+  assert.deepEqual(forgot.g.cheats.map((c) => c.what), ['nodraw']);
 });
 
 test('shi san yao is 150, and self draw adds 9', () => {
@@ -250,7 +250,7 @@ test('anyone can take a tile any time, and it is remembered', () => {
   g.act(0, { type: 'roll' });
   const front = g.wall[g.wall.length - 1];
   g.act(2, { type: 'draw', end: 'front' });
-  assert.deepEqual([g.hands[2].length, g.hands[2][13], g.cheats, g.turn], [14, front, [{ by: 2, what: 'turn' }], 0]);
+  assert.deepEqual([g.hands[2].length, g.hands[2][13], g.cheats.map((c) => c.what), g.turn], [14, front, ['turn'], 0]);
   g.act(0, { type: 'draw', end: 'back' }); // again on your own turn
   assert.equal(g.slots.length, 81);
   assert.throws(() => g.act(1, { type: 'draw', end: 'middle' }));
@@ -261,7 +261,7 @@ test('throw out of turn, take from the middle of the wall, take from a hand', ()
   g.act(0, { type: 'roll' });
   const k = g.hands[2][0];
   g.act(2, { type: 'discard', kind: k });
-  assert.deepEqual([g.hands[2].length, g.ponds[2], g.cheats, g.turn, g.phase], [12, [k], [{ by: 2, what: 'throw' }], 0, 'discard']);
+  assert.deepEqual([g.hands[2].length, g.ponds[2], g.cheats.map((c) => c.what), g.turn, g.phase], [12, [k], ['throw'], 0, 'discard']);
   const slot = g.slots[20], kind = g.wall[20];
   g.act(1, { type: 'draw', end: 'any', slot });
   assert.deepEqual([g.hands[1][13], g.slots.includes(slot), g.wall.length], [kind, false, 82]);
@@ -292,14 +292,34 @@ test('a sneaked tile can be put back where it came from', () => {
 test('calling out a cheater: right and they pay you, wrong and you pay them', () => {
   const g = new Game(names, rng(1));
   g.act(0, { type: 'roll' });
+  const took = g.hands[3][0];
   g.takeFrom(1, 3, 0);
   assert.equal(g.accuse(2, 1, 'hand:3'), null); // not until the hand is over
   g.phase = 'over';
   g.result = { winner: 0, total: 24 };
-  assert.deepEqual(g.accuse(2, 1, 'hand:3'), { by: 2, who: 1, what: 'hand:3', right: true, amount: 24 });
+  assert.deepEqual(g.accuse(2, 1, 'hand:3'), { by: 2, who: 1, what: 'hand:3', right: true, amount: 24, review: [{ took, gave: null }] });
   assert.deepEqual(g.scores, [0, -24, 24, 0]);
   assert.equal(g.accuse(3, 0, 'middle').right, false);
   assert.deepEqual(g.scores, [24, -24, 24, -24]);
+});
+
+test('give back a different tile, and get caught', () => {
+  const g = new Game(names, rng(1));
+  g.act(0, { type: 'roll' });
+  const count = (seat) => JSON.stringify([...g.hands[seat]].sort((a, b) => a - b));
+  const before = [count(1), count(3)];
+  const took = g.hands[3][0];
+  g.takeFrom(1, 3, 0);
+  const decoy = g.hands[1].find((k) => k !== took);
+  assert.equal(g.giveBack(1, 2, decoy), false); // never took from them
+  assert.equal(g.giveBack(1, 3, decoy), true);
+  assert.equal(g.hands[3][0], decoy);
+  assert.equal(g.catchThief(2, 1).right, false);
+  assert.deepEqual(g.scores, [0, 5, -5, 0]);
+  assert.equal(g.catchThief(3, 1).right, true);
+  assert.deepEqual([count(1), count(3)], before);
+  assert.deepEqual([g.scores, g.cheats], [[0, 0, -5, 5], []]);
+  assert.equal(g.catchThief(3, 1).right, false); // already paid for
 });
 
 test('win beats pong, pong beats eating', () => {

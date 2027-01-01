@@ -74,7 +74,7 @@
       }
       seats[seat].online = true;
       // Profile picture, chosen on the home screen.
-      if (Number.isInteger(icon) && icon >= 0 && icon < 12) seats[seat].icon = icon;
+      if (Number.isInteger(icon) && icon >= 0 && icon < 24) seats[seat].icon = icon;
       this.fixHost();
       this.resume();
       this.changed();
@@ -134,6 +134,8 @@
       else if (m.t === 'take') { if (this.canSneak()) this.game.takeFrom(seat, m.from, m.index); }
       else if (m.t === 'putback') { if (this.canSneak()) this.game.putBack(seat); }
       else if (m.t === 'accuse') this.accuse(seat, m.who, m.what);
+      else if (m.t === 'give') { if (this.canSneak()) this.game.giveBack(seat, m.to, m.kind); }
+      else if (m.t === 'catch') this.catchThief(seat, m.who);
       else if (m.t === 'wait') this.wait(seat);
       else if (m.t === 'next' && this.overShown() && !this.game.finished()) { if (!s.ready.includes(seat)) s.ready.push(seat); }
       else if (m.t === 'points' && host) this.setPoints(seat, m);
@@ -185,6 +187,15 @@
 
     // Sneaking is silent: nothing is announced.
     canSneak() { return !!this.game && this.s.pausedAt === null && !this.tileUp() && this.io.now() >= this.s.readyAt; }
+    catchThief(by, who) {
+      if (!this.canSneak()) return;
+      const result = this.game.catchThief(by, who);
+      if (!result) return;
+      const { names } = this.game;
+      this.announce(result.right ? `${names[by]} caught ${names[who]} messing with their tiles! ${result.amount} points to ${names[by]}`
+        : `Wrong call by ${names[by]} on ${names[who]}. ${result.amount} points to ${names[who]}`);
+    }
+
     // One call-out each per hand, and each cheat only pays out once.
     accuse(by, who, what) {
       const { s, game } = this;

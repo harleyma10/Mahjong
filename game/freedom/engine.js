@@ -15,6 +15,7 @@
     tie: 3, // added to the next win for each tied hand before it
   };
   const RULES = {
+    caught: 5, // points for a call-out while the hand is still going
     rounds: 16, // a round ends when East moves on
     bonusTiles: 4,
     bonusNumbers: [[1, 5, 9], [2, 6], [3, 7], [4, 8]], // East, South, West, North
@@ -167,6 +168,7 @@
       // Every cheat this hand, kept secret until somebody calls it out. taken: tiles that can still be put back.
       this.cheats = [];
       this.taken = [[], [], [], []];
+      this.thefts = []; // every tile sneaked out of a hand, and what was given back
       this.drawn = null;
       this.last = null;
       this.claims = null;
@@ -284,7 +286,7 @@
     }
 
     // Moves that break the rules of play. Nothing stops you, but each one is remembered in case you are called out.
-    note(seat, what) { this.cheats.push({ by: seat, what }); }
+    note(seat, what, more) { this.cheats.push({ by: seat, what, ...more }); }
     strayMove(seat, action) {
       if (this.phase !== 'draw' && this.phase !== 'discard') return false;
       const myDraw = this.phase === 'draw' && seat === this.turn;
@@ -294,7 +296,7 @@
         if (seat === this.turn || i < 0) return false;
         this.hands[seat].splice(i, 1);
         this.ponds[seat].push(action.kind);
-        this.note(seat, 'throw');
+        this.note(seat, 'throw', { kind: action.kind });
         return true;
       }
       if (action.type !== 'draw' || this.wall.length <= RULES.bonusTiles) return false;
@@ -306,11 +308,11 @@
       const middle = i !== this.wall.length - 1 && i !== this.backIndex();
       const proper = i === (this.fromBack ? this.backIndex() : this.wall.length - 1);
       if (myDraw && proper && action.end !== 'any') return false;
-      if (!myDraw) this.note(seat, 'turn');
-      if (middle) this.note(seat, 'middle');
-      else if (myDraw && !proper) this.note(seat, 'end');
       const slot = this.slots[i];
       const kind = this.takeWall(i);
+      if (!myDraw) this.note(seat, 'turn', { kind });
+      if (middle) this.note(seat, 'middle', { kind });
+      else if (myDraw && !proper) this.note(seat, 'end', { kind });
       if (!myDraw || !proper) this.taken[seat].push({ kind, slot });
       if (myDraw) {
         this.drawn = kind;
@@ -327,47 +329,92 @@
       if ((this.phase !== 'draw' && this.phase !== 'discard') || by === from || !this.canTake(from, index)) return false;
       const kind = this.hands[from].splice(index, 1)[0];
       this.hands[by].push(kind);
-      this.note(by, 'hand:' + from);
-      this.taken[by].push({ kind, from, index });
+      const id = this.thefts.push({ by, from, took: kind, gave: null, caught: false }) - 1;
+      this.note(by, 'hand:' + from, { id });
+      this.taken[by].push({ kind, from, index, id });
       return true;
     }
     canTake(from, index) {
       return [0, 1, 2, 3].includes(from) && Number.isInteger(index) && index >= 0 && index < this.hands[from].length && this.hands[from].length > 1;
     }
 
+    holds(seat, kind) { return this.allTiles(seat).includes(kind); }
+    remove(seat, kind) {
+      if (seat === this.turn && this.drawn === kind) this.drawn = null;
+      else this.take(seat, kind);
+    }
+
     // The last tile you sneaked, if you still hold it.
     borrowed(seat) {
       const t = this.taken[seat][this.taken[seat].length - 1];
       if (!t || (this.phase !== 'draw' && this.phase !== 'discard')) return null;
-      return this.allTiles(seat).includes(t.kind) ? t : null;
+      return this.holds(seat, t.kind) ? t : null;
     }
     // Back where it came from. It still counts as cheating.
     putBack(seat) {
       const t = this.borrowed(seat);
       if (!t) return false;
+      if (t.from !== undefined) return this.giveBack(seat, t.from, t.kind);
       this.taken[seat].pop();
       const wasDrawn = seat === this.turn && this.drawn === t.kind;
-      if (wasDrawn) this.drawn = null;
-      else this.take(seat, t.kind);
-      if (t.from === undefined) {
-        const i = this.slots.findIndex((s) => s < t.slot);
-        const at = i < 0 ? this.slots.length : i;
-        this.wall.splice(at, 0, t.kind);
-        this.slots.splice(at, 0, t.slot);
-        if (wasDrawn) this.phase = 'draw';
-      } else this.hands[t.from].splice(t.index, 0, t.kind);
+      this.remove(seat, t.kind);
+      const i = this.slots.findIndex((s) => s < t.slot);
+      const at = i < 0 ? this.slots.length : i;
+      this.wall.splice(at, 0, t.kind);
+      this.slots.splice(at, 0, t.slot);
+      if (wasDrawn) this.phase = 'draw';
       return true;
+    }
+    // Slip a tile back into a hand you took from. It doesn't have to be the same one.
+    giveBack(by, to, kind) {
+      if (this.phase !== 'draw' && this.phase !== 'discard') return false;
+      const n = this.taken[by].map((t) => t.from).lastIndexOf(to);
+      if (to === undefined || n < 0 || !this.holds(by, kind)) return false;
+      const [t] = this.taken[by].splice(n, 1);
+      this.remove(by, kind);
+      this.hands[to].splice(t.index, 0, kind);
+      this.thefts[t.id].gave = kind;
+      return true;
+    }
+
+    // Called out while the hand is still going: "you messed with my tiles!"
+    // Right: they give the tile back and pay you. Wrong: you pay them.
+    catchThief(victim, who) {
+      if ((this.phase !== 'draw' && this.phase !== 'discard') || victim === who || ![0, 1, 2, 3].includes(who)) return null;
+      const id = this.thefts.map((t) => t.by === who && t.from === victim && !t.caught && t.gave !== t.took).lastIndexOf(true);
+      const right = id >= 0;
+      if (right) {
+        const t = this.thefts[id];
+        t.caught = true;
+        if (this.holds(who, t.took)) {
+          this.remove(who, t.took);
+          this.hands[victim].push(t.took);
+          if (t.gave !== null && this.holds(victim, t.gave)) {
+            this.remove(victim, t.gave);
+            this.hands[who].push(t.gave);
+          }
+        }
+        this.taken[who] = this.taken[who].filter((x) => x.id !== id);
+        this.cheats = this.cheats.filter((c) => c.id !== id); // paid for, so it can't be called again
+      }
+      const [payer, payee] = right ? [who, victim] : [victim, who];
+      this.scores[payer] -= RULES.caught;
+      this.scores[payee] += RULES.caught;
+      return { by: victim, who, right, amount: RULES.caught };
     }
 
     // "You cheated!" Right: they pay you. Wrong: you pay them. The amount is this hand's winning total.
     accuse(by, who, what) {
       if (this.phase !== 'over' || by === who || ![0, 1, 2, 3].includes(who) || typeof what !== 'string') return null;
-      const right = this.cheats.some((c) => c.by === who && c.what === what);
+      // The video review: exactly what the log shows for the thing you named.
+      const review = this.cheats.filter((c) => c.by === who && c.what === what)
+        .map((c) => (c.id === undefined ? { took: c.kind } : { took: this.thefts[c.id].took, gave: this.thefts[c.id].gave }));
+      const right = review.length > 0;
       const amount = this.result.total || this.points.base;
       const [payer, payee] = right ? [who, by] : [by, who];
       this.scores[payer] -= amount;
       this.scores[payee] += amount;
-      return { by, who, what, right, amount };
+      return { by, who, what, right, amount, review };
     }
 
     act(seat, action) {
@@ -548,6 +595,7 @@
         drawn: this.turn === me ? this.drawn : null,
         options: this.options(me),
         canPutBack: !!this.borrowed(me),
+        owes: [...new Set(this.taken[me].map((t) => t.from).filter((s) => s !== undefined))], // hands you can slip a tile back into
         seats: [0, 1, 2, 3].map((s) => ({
           name: this.names[s],
           wind: this.wind(s),

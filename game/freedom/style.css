@@ -152,3 +152,27 @@ button { cursor: pointer; }
 #start p a { color: #fff; font-weight: 600; white-space: nowrap; }
 .cheat select { font: inherit; padding: .4rem; border-radius: .4rem; }
 .cheat p { margin: .4rem 0; }
+
+.small-btn.yellow { background: var(--yellow); border-color: var(--yellow); }
+.small-btn.red { background: var(--red); border-color: var(--red); }
+
+/* Sticky Fingers landing page */
+#home { background: radial-gradient(circle at 75% 40%, #6d2a8c 0, #2a0f45 45%, #120720 100%); }
+#start h1 { font-size: 4.6rem; line-height: .95; letter-spacing: -1px; text-shadow: 0 .35rem 0 rgba(0, 0, 0, .45); }
+#start h1 span { display: block; color: var(--yellow); transform: rotate(-3deg); transform-origin: left; }
+#start p, #start p.small { color: #e7d6f5; font-size: 1.15rem; }
+#perks { display: flex; gap: .5rem; margin: 0; padding: 0; list-style: none; }
+#perks li { padding: .3rem .65rem; border-radius: 2rem; background: rgba(255, 255, 255, .12); font-size: .95rem; font-weight: 600; white-space: nowrap; }
+#icons { grid-template-columns: repeat(8, 1fr); gap: .3rem; }
+#icons button { height: 2.6rem; font-size: 1.4rem; }
+#grabber { position: absolute; left: 57%; top: 42%; font-size: 11rem; transform: rotate(35deg); filter: drop-shadow(0 1rem 1rem rgba(0, 0, 0, .6)); animation: sneak 2.6s ease-in-out infinite; z-index: 1; }
+@keyframes sneak { 50% { transform: rotate(20deg) translate(2.5rem, -2rem); } }
+#caught { width: min(34rem, 92vw); padding: 1.75rem 2rem; border: 0; border-radius: 1.125rem; background: #f0f4ee; color: #16242b; }
+#caught::backdrop { background: rgba(0, 0, 0, .6); }
+#caught h2 { margin: 0 0 .6rem; }
+#caught .go { display: flex; flex-wrap: wrap; gap: .6rem; }
+#caught .btn:not(.red) { border-color: #16242b; }
+#tools { position: absolute; right: 1.125rem; bottom: 1.125rem; display: flex; flex-direction: column; gap: .625rem; }
+#start { gap: .55rem; }
+#start h1 { font-size: 3.6rem; }
+#start h1 span { display: inline-block; }
