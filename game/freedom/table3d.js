@@ -189,9 +189,55 @@
     // Your hand stands on the table, wherever you put each tile. The game never tidies it.
     const SIZE = 1.2, ROW_Z = 10.7, MIDDLE = 6.2; // drop further from you than MIDDLE to throw
     const HAND_POSE = tilt(-0.55);
-    const spots = new Map(); // tile id -> { x, z, order }
-    let order = 0;
+    const spots = new Map(); // tile id -> { x, z, level, flat }
     const TILE_UP = new T.Vector3(0, 1, 0).applyQuaternion(HAND_POSE);
+    // ---------- stacking ----------
+    const WIDE = W * SIZE, TALL = H * SIZE;
+    const REACH = 0.38 * WIDE; // how far off the middle of its support a tile can sit before it tips
+    const sameRow = (a, b) => Math.abs(a.z - b.z) < 0.4;
+    // Anything that is no longer balanced topples onto the table, along with whatever was resting on it.
+    function settle() {
+      for (let again = true; again;) {
+        again = false;
+        const up = [...spots.values()].filter((p) => !p.flat).sort((a, b) => b.level - a.level);
+        const load = new Map(up.map((p) => [p, { mass: 1, moment: p.x }]));
+        for (const p of up) {
+          if (!p.level) continue;
+          const under = up.filter((q) => q.level === p.level - 1 && sameRow(p, q) && Math.abs(q.x - p.x) < WIDE);
+          const { mass, moment } = load.get(p);
+          const middle = moment / mass; // where the weight of this tile and everything on it sits
+          const lo = Math.min(...under.map((q) => q.x)), hi = Math.max(...under.map((q) => q.x));
+          if (!under.length || middle < lo - REACH || middle > hi + REACH) {
+            const side = under.length && middle < lo ? -1 : 1;
+            Object.assign(p, { flat: true, level: 0, x: Math.max(-11.4, Math.min(11.4, p.x + side * WIDE * 0.7)), z: p.z - 1.35 });
+            again = true;
+            break;
+          }
+          for (const q of under) {
+            const l = load.get(q);
+            l.mass += mass / under.length;
+            l.moment += (mass / under.length) * Math.max(q.x - REACH, Math.min(q.x + REACH, middle));
+          }
+        }
+      }
+    }
+    // The standing tile you let go over, if any, and where along the row you let go.
+    function supportAt(id) {
+      let best = null;
+      for (const [other, q] of spots) {
+        if (other === id || q.flat) continue;
+        const face = new T.Plane().setFromNormalAndCoplanarPoint(new T.Vector3(0, 0, 1).applyQuaternion(HAND_POSE), new T.Vector3(q.x, TALL / 2, q.z));
+        const p = ray.ray.intersectPlane(face, new T.Vector3());
+        if (!p) continue;
+        const dx = p.x - q.x, up = p.sub(new T.Vector3(q.x, TALL / 2, q.z)).dot(TILE_UP) + TALL / 2;
+        const top = (q.level + 1) * TALL;
+        const on = Math.abs(dx) <= WIDE / 2 && up > q.level * TALL + 0.3 * TALL && up < top + TALL;
+        const edge = Math.abs(dx) < WIDE && up >= top && up < top + TALL; // just above, hanging over a side
+        if ((on || edge) && (!best || q.level > best.q.level || (q.level === best.q.level && Math.abs(dx) < Math.abs(best.x - best.q.x)))) best = { q, x: q.x + dx };
+      }
+      return best;
+    }
+
     // The winner's whole hand, lifted up in front of the camera.
     function zoomWin(out, view) {
       const r = view.result, w = r.winner;
@@ -279,17 +325,18 @@
         let x = (i - (n - 1) / 2) * step + (view.gap && i === n - 1 ? 0.4 : 0), z = ROW_Z;
         if (!fresh) {
           // A new tile goes to the right of your front row.
-          const row = [...spots.values()].filter((p) => Math.abs(p.z - ROW_Z) < 0.8);
+          const row = [...spots.values()].filter((p) => !p.flat && Math.abs(p.z - ROW_Z) < 0.8);
           x = row.length ? Math.max(...row.map((p) => p.x)) + step : 0;
           const limit = Math.min(11.2, edge - step / 2);
           if (x > limit) { x = limit; z = ROW_Z - 1.6; }
         }
-        spots.set(id, { x, z, order: order++ });
+        spots.set(id, { x, z, level: 0, flat: false });
       });
+      settle();
       view.mine.forEach(({ id, kind }) => {
         const at = spots.get(id);
-        const level = [...spots.values()].filter((p) => p.order < at.order && Math.abs(p.x - at.x) < 0.05 && Math.abs(p.z - at.z) < 0.05).length;
-        const pos = new T.Vector3(at.x, (H / 2) * SIZE, at.z).addScaledVector(TILE_UP, level * H * SIZE);
+        if (at.flat) return out.set('me:' + id, { pos: new T.Vector3(at.x, (D / 2) * SIZE, at.z), quat: FACE_UP.clone(), scale: SIZE, kind, mine: true, flip: true });
+        const pos = new T.Vector3(at.x, TALL / 2, at.z).addScaledVector(TILE_UP, at.level * TALL);
         out.set('me:' + id, { pos, quat: HAND_POSE.clone(), scale: SIZE, kind, mine: true });
       });
       let u = edge + (W * small) / 2 + 0.3 * small;
@@ -509,7 +556,7 @@
       for (const [key, spot] of layout(lastView, false)) if (key.startsWith('me:')) send(byKey(key), spot, 0, true);
       wake();
     }
-    // Let go of one of your tiles: onto another to stack it, into the middle to throw, anywhere else to leave it there.
+    // Let go of one of your tiles: on top of another to stack it (too near the side and it falls), into the middle to throw, anywhere else to leave it there.
     function putDown(e, t) {
       const id = lastView.mine.find((m) => 'me:' + m.id === t.key)?.id;
       if (id === undefined) return;
@@ -528,17 +575,13 @@
         return;
       }
       aim(e);
-      const others = tiles.filter((x) => x !== t && x.key && x.key.startsWith('me:'));
-      const under = ray.intersectObjects(others.map((x) => x.mesh))[0];
-      if (under) {
-        const base = others.find((x) => x.mesh === under.object);
-        const at = spots.get(lastView.mine.find((m) => 'me:' + m.id === base.key).id);
-        spots.set(id, { x: at.x, z: at.z, order: order++ });
-      } else {
+      const base = supportAt(id);
+      if (base) spots.set(id, { x: base.x, z: base.q.z, level: base.q.level + 1, flat: false });
+      else {
         const p = ray.ray.intersectPlane(level, new T.Vector3());
         if (!p) return send(t, t.to, 0);
         if (p.z < MIDDLE) return canThrow() ? handlers.discard(t.key) : (send(t, t.to, 0), wake());
-        spots.set(id, { x: Math.max(-11.4, Math.min(11.4, p.x)), z: Math.min(11.6, p.z), order: order++ });
+        spots.set(id, { x: Math.max(-11.4, Math.min(11.4, p.x)), z: Math.min(11.6, p.z), level: 0, flat: false });
       }
       relayout();
       handlers.arranged();
