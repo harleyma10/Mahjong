@@ -207,6 +207,11 @@
       const side = (seat - (lastView ? lastView.me : 0) + 4) % 4;
       return place(side, 6.72 - (stack % 17) * STEP, slot % 2 ? LAYER / 2 : LAYER * 1.5, 8, FACE_DOWN);
     }
+    // Thrown tiles: rows of 6, 8 and 10, each row wider as it gets farther out, so the four sides never overlap.
+    function pondSpot(side, i) {
+      const line = i < 6 ? 0 : i < 14 ? 1 : 2, long = [6, 8, 10][line];
+      return place(side, (i - [0, 6, 14][line] - (long - 1) / 2) * (W + 0.03), D / 2, 3.7 + line * (H + 0.04), FACE_UP);
+    }
     function wallSlots(view) {
       const slots = view.wallSlots, last = slots[slots.length - 1];
       // From the back you take the top tile of the last stack first.
@@ -215,7 +220,7 @@
 
     // Your hand stands on the table, wherever you put each tile. The game never tidies it.
     const SIZE = 1.2, ROW_Z = 10.7, MIDDLE = 6.2; // drop further from you than MIDDLE to throw
-    const HAND_POSE = tilt(-0.55);
+    const HAND_POSE = tilt(-0.65);
     const spots = new Map(); // tile id -> { x, z, level, flat }
     const TILE_UP = new T.Vector3(0, 1, 0).applyQuaternion(HAND_POSE);
     // ---------- stacking ----------
@@ -346,10 +351,10 @@
       view.seats.forEach((seat, s) => {
         const side = (s - view.me + 4) % 4;
         seat.pond.forEach((kind, i) => {
+          if (kind === null) return; // someone took it
           const key = `p${s}:${i}`;
           if (showcase && view.last && view.last.from === s && i === seat.pond.length - 1) return out.set(key, { pos: showSpot.clone(), quat: camera.quaternion.clone(), scale: showScale, kind, show: true });
-          const line = Math.min(Math.floor(i / 7), 2);
-          out.set(key, { ...place(side, (i - line * 7 - 2.05) * (W + 0.05), D / 2, 2.95 + line * (H + 0.04), FACE_UP), kind });
+          out.set(key, { ...pondSpot(side, i), kind });
         });
         if (side === 0) return;
         const open = view.result && view.result.winner === s ? view.result : null;
@@ -393,7 +398,11 @@
           const row = [...spots.values()].filter((p) => !p.flat && Math.abs(p.z - ROW_Z) < 0.8);
           x = row.length ? Math.max(...row.map((p) => p.x)) + step : 0;
           const limit = Math.min(11.2, edge - step / 2);
-          if (x > limit) { x = limit; z = ROW_Z - 1.6; }
+          if (x > limit) {
+            // No room on the right, so slot it into the nearest gap in your row before starting a second one.
+            for (x = limit; x > LEFT && row.some((p) => Math.abs(p.x - x) < GAP); x -= 0.05);
+            if (x <= LEFT) { x = limit; z = ROW_Z - 1.6; }
+          }
         }
         const at = { x, z, level: 0, flat: false };
         spots.set(id, at);
@@ -445,7 +454,7 @@
       if (fresh || deal) spots.clear();
       const east = (view.dealer - view.me + 4) % 4;
       if (view.phase === 'roll') rollDice([1, 6], east, true); // waiting on the table to be thrown
-      else if (view.diceCleared) dice.forEach((d) => { d.mesh.visible = false; d.roll = null; });
+      else if (view.diceCleared || view.seats.some((p) => p.pond.length)) dice.forEach((d) => { d.mesh.visible = false; d.roll = null; });
       else if (view.dice && !dice[0].mesh.visible) rollDice(view.dice, east, true);
       if (fresh) {
         // Everything goes back into four full walls.
@@ -565,7 +574,7 @@
       const live = lastView.phase === 'draw' || lastView.phase === 'discard';
       if (t.key.startsWith('me:')) return t;
       if (live && t.key[0] === 'w' && lastView.wallCount > 4) return t;
-      if (live && t.key[0] === 'h') return t; // someone else's tile: you can sneak it
+      if ((live || lastView.phase === 'claim') && (t.key[0] === 'h' || t.key[0] === 'p')) return t; // someone else's or a thrown tile: you can sneak it
       return null;
     }
     const raise = (t, up) => send(t, { ...t.to, pos: t.to.home || t.to.pos }, 0, true) || (up && lift(t));
@@ -599,7 +608,7 @@
       if (t.die) return handlers.dice();
       canvas.setPointerCapture(e.pointerId);
       // Someone else's tile stays face down while you drag it. It is only yours once you let go on your side.
-      const their = t.key[0] === 'h' ? t.key.slice(1).split(':').map(Number) : null;
+      const their = t.key[0] === 'h' || t.key[0] === 'p' ? t.key.slice(1).split(':').map(Number) : null;
       drag = { t, their, x: e.clientX, y: e.clientY, moved: false, wall: t.key[0] === 'w' ? Number(t.key.slice(1)) : null };
     });
     canvas.addEventListener('pointermove', (e) => {
@@ -627,19 +636,16 @@
     function putDown(e, t) {
       const id = lastView.mine.find((m) => 'me:' + m.id === t.key)?.id;
       if (id === undefined) return;
-      // Dropped on another player's row: slip it into their hand, if you took from them.
-      const r = canvas.getBoundingClientRect(), near = canvas.clientHeight * 0.06;
-      const row = tiles.find((x) => {
-        if (!x.key || x.key[0] !== 'h') return false;
-        const p = screenOf(x.to.pos);
-        return Math.hypot(e.clientX - r.left - p.x, e.clientY - r.top - p.y) < near;
-      });
-      if (row) {
-        const seat = Number(row.key.slice(1).split(':')[0]);
+      // Dropped onto an empty spot you took from, or a row you took from: put it there.
+      const r = canvas.getBoundingClientRect(), near = canvas.clientHeight * 0.05;
+      const close = (pos) => { const p = screenOf(pos); return Math.hypot(e.clientX - r.left - p.x, e.clientY - r.top - p.y) < near; };
+      const side = (s) => (s - lastView.me + 4) % 4;
+      const into = lastView.owes.find((o) => (o.to !== undefined ? tiles.some((x) => x.key && x.key.startsWith(`h${o.to}:`) && close(x.to.pos))
+        : close(o.pond !== undefined ? pondSpot(side(o.pond), o.index).pos : wallSpot(o.slot, lastView.breakAt).pos)));
+      if (into) {
         send(t, t.to, 0);
         wake();
-        if (lastView.owes.includes(seat)) handlers.give(seat, t.key);
-        return;
+        return handlers.give(into, t.key);
       }
       aim(e);
       const base = supportAt(id);
@@ -666,12 +672,21 @@
         const p = ray.ray.intersectPlane(level, new T.Vector3());
         send(t, t.to, 0);
         wake();
-        if (moved && p && p.z >= MIDDLE && Math.abs(p.x) < 9.5) handlers.take(their[0], their[1]);
+        if (moved && p && p.z >= MIDDLE && Math.abs(p.x) < 9.5) (t.key[0] === 'p' ? handlers.takeThrown : handlers.take)(their[0], their[1]);
         return;
       }
       if (wall !== null) {
-        const w = wallSlots(lastView);
+        const w = wallSlots(lastView), next = lastView.fromBack ? 'back' : 'front';
+        aim(e);
+        const p = ray.ray.intersectPlane(level, new T.Vector3());
         send(t, t.to, 0);
+        wake();
+        // A tap only ever takes the next tile, even if it lands just beside it. Anything else must be dragged to your side.
+        if (!moved) {
+          const r = canvas.getBoundingClientRect(), at = screenOf(byKey('w' + w[next]).to.pos);
+          return wall === w[next] || Math.hypot(e.clientX - r.left - at.x, e.clientY - r.top - at.y) < canvas.clientHeight * 0.04 ? handlers.draw(next, w[next]) : undefined;
+        }
+        if (!p || p.z < MIDDLE || Math.abs(p.x) >= 9.5) return;
         return handlers.draw(wall === w.front ? 'front' : wall === w.back ? 'back' : 'any', wall);
       }
       if (moved) return putDown(e, t);
@@ -689,8 +704,8 @@
       camera.aspect = w / h;
       // Narrow windows step back so the whole table still fits.
       const back = Math.max(1, 1.62 / camera.aspect);
-      camera.position.set(0, 29.2 * back, 25.9 * back);
-      camera.lookAt(0, 0, 2.2);
+      camera.position.set(0, 36 * back, 19.7 * back);
+      camera.lookAt(0, 0, 1.2);
       camera.updateProjectionMatrix();
       camera.updateMatrixWorld();
       camera.getWorldDirection(centerDir);

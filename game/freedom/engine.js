@@ -313,10 +313,13 @@
       if (myDraw && proper && action.end !== 'any') return false;
       const slot = this.slots[i];
       const kind = this.takeWall(i);
-      if (!myDraw) this.note(seat, 'turn', { kind });
-      if (middle) this.note(seat, 'middle', { kind });
-      else if (myDraw && !proper) this.note(seat, 'end', { kind });
-      if (!myDraw || !proper) this.taken[seat].push({ kind, slot });
+      if (!myDraw || !proper) {
+        const id = this.thefts.push({ by: seat, from: -1, took: kind, gave: null, caught: false }) - 1;
+        if (!myDraw) this.note(seat, 'turn', { id });
+        if (middle) this.note(seat, 'middle', { id });
+        else if (myDraw && !proper) this.note(seat, 'end', { id });
+        this.taken[seat].push({ kind, slot, id });
+      }
       if (myDraw) {
         this.drawn = kind;
         this.phase = 'discard';
@@ -329,13 +332,46 @@
 
     // Sneaking a tile out of someone's hand. No permission needed.
     takeFrom(by, from, index) {
-      if ((this.phase !== 'draw' && this.phase !== 'discard') || by === from || !this.canTake(from, index)) return false;
+      if (!this.live() || by === from || !this.canTake(from, index)) return false;
       const kind = this.hands[from].splice(index, 1)[0];
       this.hands[by].push(kind);
       const id = this.thefts.push({ by, from, took: kind, gave: null, caught: false }) - 1;
       this.note(by, 'hand:' + from, { id });
       this.taken[by].push({ kind, from, index, id });
+      this.refreshClaims();
       return true;
+    }
+    // Taking a tile back out of the thrown tiles. Its spot stays empty.
+    takeThrown(by, from, index) {
+      if (!this.live() || ![0, 1, 2, 3].includes(from) || !Number.isInteger(index)) return false;
+      // The tile being claimed right now stays put until that is settled.
+      if (this.phase === 'claim' && from === this.last.from && index === this.ponds[from].length - 1) return false;
+      const kind = this.ponds[from][index];
+      if (typeof kind !== 'number') return false;
+      this.ponds[from][index] = null;
+      this.hands[by].push(kind);
+      const id = this.thefts.push({ by, from: -1, took: kind, gave: null, caught: false }) - 1;
+      this.note(by, 'pond', { id });
+      this.taken[by].push({ kind, pond: from, index, id });
+      this.refreshClaims();
+      return true;
+    }
+    // A hand is being played, so tiles can be sneaked and swapped.
+    live() { return this.phase === 'draw' || this.phase === 'discard' || this.phase === 'claim'; }
+    // Hands changed while a thrown tile was up for grabs: work out again who can have it.
+    refreshClaims() {
+      if (this.phase !== 'claim') return;
+      const { from, kind } = this.last;
+      for (let i = 1; i < 4; i++) {
+        const seat = (from + i) % 4, had = this.claims[seat];
+        const options = this.claimOptions(seat, from, kind);
+        if (!options.length) { delete this.claims[seat]; continue; }
+        const a = had && had.answer;
+        const answer = a && (a.type === 'pass' ? a : options.find((o) => o.type === a.type && String(o.use) === String(a.use))) || null;
+        this.claims[seat] = { options, answer };
+      }
+      if (!Object.keys(this.claims).length) this.nextTurn();
+      else if (this.decided()) this.settleClaims();
     }
     canTake(from, index) {
       return [0, 1, 2, 3].includes(from) && Number.isInteger(index) && index >= 0 && index < this.hands[from].length && this.hands[from].length > 1;
@@ -350,40 +386,45 @@
     // The last tile you sneaked, if you still hold it.
     borrowed(seat) {
       const t = this.taken[seat][this.taken[seat].length - 1];
-      if (!t || (this.phase !== 'draw' && this.phase !== 'discard')) return null;
+      if (!t || !this.live()) return null;
       return this.holds(seat, t.kind) ? t : null;
     }
     // Back where it came from. It still counts as cheating.
     putBack(seat) {
       const t = this.borrowed(seat);
-      if (!t) return false;
-      if (t.from !== undefined) return this.giveBack(seat, t.from, t.kind);
-      this.taken[seat].pop();
-      const wasDrawn = seat === this.turn && this.drawn === t.kind;
-      this.remove(seat, t.kind);
-      const i = this.slots.findIndex((s) => s < t.slot);
-      const at = i < 0 ? this.slots.length : i;
-      this.wall.splice(at, 0, t.kind);
-      this.slots.splice(at, 0, t.slot);
-      if (wasDrawn) this.phase = 'draw';
-      return true;
+      return !!t && this.returnTile(seat, this.taken[seat].length - 1, t.kind);
     }
-    // Slip a tile back into a hand you took from. It doesn't have to be the same one.
-    giveBack(by, to, kind) {
-      if (this.phase !== 'draw' && this.phase !== 'discard') return false;
-      const n = this.taken[by].map((t) => t.from).lastIndexOf(to);
-      if (to === undefined || n < 0 || !this.holds(by, kind)) return false;
+    // Put a tile into the exact spot you took one from. It doesn't have to be the same tile.
+    // spot: { to: seat } for a hand, { pond: seat, index } for a thrown tile, { slot } for the wall.
+    giveBack(by, spot, kind) {
+      if (!spot || typeof spot !== 'object') return false;
+      const n = this.taken[by].map((t) => (spot.to !== undefined ? t.from === spot.to
+        : spot.pond !== undefined ? t.pond === spot.pond && t.index === spot.index : t.slot !== undefined && t.slot === spot.slot)).lastIndexOf(true);
+      return n >= 0 && this.returnTile(by, n, kind);
+    }
+    returnTile(by, n, kind) {
+      if (!this.live() || !this.holds(by, kind)) return false;
       const [t] = this.taken[by].splice(n, 1);
+      const instead = by === this.turn && this.drawn === t.kind && t.slot !== undefined; // it was standing in for your draw
       this.remove(by, kind);
-      this.hands[to].splice(t.index, 0, kind);
+      if (t.from !== undefined) this.hands[t.from].splice(t.index, 0, kind);
+      else if (t.pond !== undefined) this.ponds[t.pond][t.index] = kind;
+      else {
+        const i = this.slots.findIndex((s) => s < t.slot);
+        const at = i < 0 ? this.slots.length : i;
+        this.wall.splice(at, 0, kind);
+        this.slots.splice(at, 0, t.slot);
+        if (instead) { this.keepDrawn(by); this.phase = 'draw'; }
+      }
       this.thefts[t.id].gave = kind;
+      this.refreshClaims();
       return true;
     }
 
     // Called out while the hand is still going: "you messed with my tiles!"
     // Right: they give the tile back and pay you. Wrong: you pay them.
     catchThief(victim, who) {
-      if ((this.phase !== 'draw' && this.phase !== 'discard') || victim === who || ![0, 1, 2, 3].includes(who)) return null;
+      if (!this.live() || victim === who || ![0, 1, 2, 3].includes(who)) return null;
       const id = this.thefts.map((t) => t.by === who && t.from === victim && !t.caught && t.gave !== t.took).lastIndexOf(true);
       const right = id >= 0;
       if (right) {
@@ -400,6 +441,7 @@
         this.taken[who] = this.taken[who].filter((x) => x.id !== id);
         this.cheats = this.cheats.filter((c) => c.id !== id); // paid for, so it can't be called again
       }
+      this.refreshClaims();
       const [payer, payee] = right ? [who, victim] : [victim, who];
       this.scores[payer] -= RULES.caught;
       this.scores[payee] += RULES.caught;
@@ -602,7 +644,7 @@
         drawn: this.turn === me ? this.drawn : null,
         options: this.options(me),
         canPutBack: !!this.borrowed(me),
-        owes: [...new Set(this.taken[me].map((t) => t.from).filter((s) => s !== undefined))], // hands you can slip a tile back into
+        owes: this.taken[me].map((t) => (t.from !== undefined ? { to: t.from } : t.pond !== undefined ? { pond: t.pond, index: t.index } : { slot: t.slot })), // empty spots you can fill
         seats: [0, 1, 2, 3].map((s) => ({
           name: this.names[s],
           wind: this.wind(s),

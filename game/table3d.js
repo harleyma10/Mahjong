@@ -232,7 +232,7 @@
     // Your hand stands on the felt, leaning back a little so you can read it.
     const handScale = 1.2;
     const HAND_Y = (H / 2) * handScale, HAND_V = 10.7;
-    const handPose = tilt(-0.55);
+    const handPose = tilt(-0.65);
     let slots0 = { x: 0, step: 1 }; // where your first tile stands, and the distance to the next
     // The winner's whole hand, lifted up in front of the camera.
     function zoomWin(out, view) {
@@ -289,8 +289,9 @@
         seat.pond.forEach((kind, i) => {
           const key = `p${s}:${i}`;
           if (showcase && view.last && view.last.from === s && i === seat.pond.length - 1) return out.set(key, { pos: showSpot.clone(), quat: camera.quaternion.clone(), scale: showScale, kind, show: true });
-          const line = Math.min(Math.floor(i / 7), 2);
-          out.set(key, { ...place(side, (i - line * 7 - 2.05) * (W + 0.05), D / 2, 2.95 + line * (H + 0.04), FACE_UP), kind });
+          // Rows of 6, 8 and 10, each wider as it gets farther out, so the four sides never overlap.
+          const line = i < 6 ? 0 : i < 14 ? 1 : 2, long = [6, 8, 10][line];
+          out.set(key, { ...place(side, (i - [0, 6, 14][line] - (long - 1) / 2) * (W + 0.03), D / 2, 3.7 + line * (H + 0.04), FACE_UP), kind });
         });
         if (side === 0) return;
         const open = view.result && view.result.winner === s ? view.result : null;
@@ -607,8 +608,8 @@
       camera.aspect = w / h;
       // Narrow windows step back so the whole table still fits.
       const back = Math.max(1, 1.62 / camera.aspect);
-      camera.position.set(0, 29.2 * back, 25.9 * back);
-      camera.lookAt(0, 0, 2.2);
+      camera.position.set(0, 36 * back, 19.7 * back);
+      camera.lookAt(0, 0, 1.2);
       camera.updateProjectionMatrix();
       camera.updateMatrixWorld();
       camera.getWorldDirection(centerDir);

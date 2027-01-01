@@ -311,8 +311,8 @@ test('give back a different tile, and get caught', () => {
   const took = g.hands[3][0];
   g.takeFrom(1, 3, 0);
   const decoy = g.hands[1].find((k) => k !== took);
-  assert.equal(g.giveBack(1, 2, decoy), false); // never took from them
-  assert.equal(g.giveBack(1, 3, decoy), true);
+  assert.equal(g.giveBack(1, { to: 2 }, decoy), false); // never took from them
+  assert.equal(g.giveBack(1, { to: 3 }, decoy), true);
   assert.equal(g.hands[3][0], decoy);
   assert.equal(g.catchThief(2, 1).right, false);
   assert.deepEqual(g.scores, [0, 5, -5, 0]);
@@ -380,4 +380,37 @@ test('every score change is recorded', () => {
   s.g.act(1, { type: 'win' });
   assert.deepEqual(s.g.history, [{ round: 1, what: 'B won', change: s.g.result.change }]);
   assert.deepEqual(s.g.view(0).history, s.g.history);
+});
+
+test('take a thrown tile or a wall tile and put a different one in the same spot', () => {
+  const g = new Game(names, rng(1));
+  g.act(0, { type: 'roll' });
+  const thrown = g.hands[0][0];
+  g.act(0, { type: 'discard', kind: thrown });
+  while (g.phase === 'claim') g.act([1, 2, 3].find((x) => g.options(x).length), { type: 'pass' });
+  assert.equal(g.takeThrown(1, 0, 0), true);
+  assert.deepEqual(g.ponds[0], [null]);
+  const decoy = g.hands[1].find((k) => k !== thrown);
+  assert.equal(g.giveBack(1, { pond: 0, index: 1 }, decoy), false);
+  assert.equal(g.giveBack(1, { pond: 0, index: 0 }, decoy), true);
+  assert.deepEqual([g.ponds[0], g.hands[1].length], [[decoy], 13]);
+  const slot = g.slots[20];
+  g.act(2, { type: 'draw', end: 'any', slot });
+  const other = g.hands[2][0];
+  assert.equal(g.giveBack(2, { slot }, other), true);
+  assert.deepEqual([g.wall[g.slots.indexOf(slot)], g.hands[2].length], [other, 13]);
+  g.phase = 'over';
+  g.result = { winner: null };
+  assert.deepEqual(g.accuse(3, 1, 'pond').review, [{ took: thrown, gave: decoy }]);
+});
+
+test('tiles can be grabbed while a thrown tile is up for claim, and claims follow the hands', () => {
+  const s = setup(1, '5m 5m 1p 4p 7p 1s 4s 7s E S W N N', '5m');
+  s.throwIt();
+  assert.equal(s.g.phase, 'claim');
+  assert.equal(s.g.takeThrown(3, 0, 0), false); // the one being claimed
+  assert.equal(s.g.takeFrom(3, 1, s.g.hands[1].indexOf(T('5m')[0])), true);
+  assert.ok(!s.g.options(1).some((o) => o.type === 'pong'));
+  assert.deepEqual([s.g.phase, s.g.turn], ['draw', 1]); // nothing left to claim with, so play moves on
+  assert.equal(s.g.putBack(3), true);
 });

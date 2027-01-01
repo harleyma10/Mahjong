@@ -134,7 +134,8 @@
       else if (m.t === 'take') { if (this.canSneak()) this.game.takeFrom(seat, m.from, m.index); }
       else if (m.t === 'putback') { if (this.canSneak()) this.game.putBack(seat); }
       else if (m.t === 'accuse') this.accuse(seat, m.who, m.what);
-      else if (m.t === 'give') { if (this.canSneak()) this.game.giveBack(seat, m.to, m.kind); }
+      else if (m.t === 'give') { if (this.canSneak()) this.game.giveBack(seat, m.spot, m.kind); }
+      else if (m.t === 'takethrown') { if (this.canSneak()) this.game.takeThrown(seat, m.from, m.index); }
       else if (m.t === 'catch') this.catchThief(seat, m.who);
       else if (m.t === 'wait') this.wait(seat);
       else if (m.t === 'layout' && this.game) this.setLayout(seat, m.spots);
@@ -189,7 +190,7 @@
     announce(text) { this.s.notice = { id: (this.s.notice ? this.s.notice.id : 0) + 1, text }; }
 
     // Sneaking is silent: nothing is announced.
-    canSneak() { return !!this.game && this.s.pausedAt === null && !this.tileUp() && this.io.now() >= this.s.readyAt; }
+    canSneak() { return !!this.game && this.s.pausedAt === null && this.io.now() >= this.s.readyAt; }
     catchThief(by, who) {
       if (!this.canSneak()) return;
       const result = this.game.catchThief(by, who);
