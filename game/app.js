@@ -325,7 +325,7 @@
   // Hidden buttons so the game also works from the keyboard: Tab lifts a tile, arrows move it, Enter throws it.
   function renderKeys(view) {
     const had = $('keys').contains(document.activeElement) ? document.activeElement.dataset.key || 'draw' : null;
-    let html = canDo('draw') ? '<button type="button" data-draw="front">Take from the front of the wall</button><button type="button" data-draw="back">Take from the back of the wall</button>' : '';
+    let html = canDo('draw') ? `<button type="button" data-draw="${view.fromBack ? 'back' : 'front'}">Take from the wall</button>` : '';
     if (view.phase !== 'over') {
       html += myTiles.map((t) => `<button type="button" data-key="me:${t.id}" aria-disabled="${!canDo('discard')}">${nameOf(t.kind)}</button>`).join('');
     }
@@ -389,14 +389,13 @@
     $('result').hidden = false;
     $('result').classList.toggle('win', won || !!state.revealed);
     const waitingFor = state.people.map((p, i) => i).filter((i) => !state.people[i].bot && state.people[i].online && !state.ready.includes(i));
-    const dead = view.seats.filter((_, i) => r.broken[i]).map((s) => esc(s.name)).join(', ');
     const next = view.finished ? '<button class="btn yellow" type="button" id="next">Final scores</button>'
       : state.ready.includes(view.me) ? `<p>Waiting for ${waitingFor.map((i) => esc(state.people[i].name)).join(', ') || 'the next hand'}</p>`
         : '<button class="btn yellow" type="button" id="next">Next hand</button>';
     const reveal = !state.revealed && view.wallCount ? '<button class="btn" type="button" id="reveal">Reveal tiles</button>' : '';
     if (!won) {
       $('result').innerHTML = state.revealed ? `<div class="card mini"><h2>No winner</h2>${next}</div>`
-        : `<div class="card"><h2>No winner</h2><p>Only ${RULES.bonusTiles} tiles left. Nobody pays, East stays the same, and the next win is worth ${state.points.tie} more.</p>${dead ? `<p>Xiao xiang gong this hand: ${dead}</p>` : ''}<div class="go">${next}${reveal}</div></div>`;
+        : `<div class="card"><h2>No winner</h2><p>Only ${RULES.bonusTiles} tiles left. Nobody pays, East stays the same, and the next win is worth ${state.points.tie} more.</p><div class="go">${next}${reveal}</div></div>`;
       return;
     }
     const name = (s) => esc(view.seats[s].name);
@@ -406,7 +405,7 @@
       return;
     }
     const how = r.selfDraw ? `Drew the winning tile. Everyone pays ${r.total}.` : `${r.from === view.me ? 'You' : name(r.from)} threw the winning tile and ${r.from === view.me ? 'pay' : 'pays'} ${r.total}.`;
-    $('result').innerHTML = `<div class="card"><h2>${who}</h2><p>${how}${dead ? ` Xiao xiang gong: ${dead}.` : ''}</p>
+    $('result').innerHTML = `<div class="card"><h2>${who}</h2><p>${how}</p>
       <div class="cols">
         <div><h3>Bonus tiles</h3><div class="bonus">${r.bonus.map((b) => `<div class="${b.hit ? 'hit' : ''}">${tile(b.kind, 40)}</div>`).join('') || 'No tiles left to draw'}</div><p>${DIRECTIONS[r.wind]} scores on ${r.numbers.join(', ').replace(/, (\d)$/, ' and $1')}</p></div>
         <div><h3>Points</h3><dl>${r.lines.map((l) => `<dt>${l.label}</dt><dd>+${l.points}</dd>`).join('')}<dt class="total">Total</dt><dd class="total">${r.total}</dd></dl></div>
@@ -520,7 +519,7 @@
     const claimSeconds = state ? state.claimSeconds : 5;
     $('rules').innerHTML = `<h2 id="rules-title">Rules and points</h2>
     <h3>Ways to win</h3><ul><li>4 sets and a pair in one suit. Winds and dragons can be mixed in.</li><li>Pong pong hu: 4 pongs or kongs and a pair, in any suits</li><li>7 pairs, in any suits. Four of the same tile counts as 2 pairs.</li><li>Qing yi se: every tile in one suit, no winds or dragons</li><li>Shi san yao (13 orphans): every 1 and 9, every wind and every dragon, plus one more of any of them</li></ul>
-    <h3>Taking tiles</h3><ul><li>Drag tiles left or right in your hand to put them in any order, at any time.</li><li>On your turn, take the next tile from the wall, where the last player took theirs. After a kong, take from the other end.</li><li>Xiao xiang gong: if you take from the wrong end, or throw without taking a tile, you can't win that hand. The glowing tile shows where to draw.</li><li>Turns have no time limit.</li><li>When you can take a thrown tile, you have ${claimSeconds} seconds. Press Wait to get 30 seconds to think.</li><li>If you are next to draw, there is no countdown. Take your time, then take the tile or press Pass.</li><li>A win, pong or kong still goes ahead of someone who is waiting to eat.</li><li>Pong: 3 of the same, from anyone</li><li>Chow (eat): only from the player before you</li><li>Once you eat a suit, you can't eat or pong other suits. Winds and dragons are still fine.</li><li>To win after eating, your whole hand must be that suit, plus any winds and dragons.</li><li>If you already ponged a suit, you can't eat a different one.</li></ul>
+    <h3>Taking tiles</h3><ul><li>Drag tiles left or right in your hand to put them in any order, at any time.</li><li>On your turn, take the next tile from the wall, where the last player took theirs. After a kong, take from the other end.</li><li>The glowing tile shows where to draw. You have to take it before you can throw.</li><li>Turns have no time limit.</li><li>When you can take a thrown tile, you have ${claimSeconds} seconds. Press Wait to get 30 seconds to think.</li><li>If you are next to draw, there is no countdown. Take your time, then take the tile or press Pass.</li><li>A win, pong or kong still goes ahead of someone who is waiting to eat.</li><li>Pong: 3 of the same, from anyone</li><li>Chow (eat): only from the player before you</li><li>Once you eat a suit, you can't eat or pong other suits. Winds and dragons are still fine.</li><li>To win after eating, your whole hand must be that suit, plus any winds and dragons.</li><li>If you already ponged a suit, you can't eat a different one.</li></ul>
     <h3>Points</h3><ul><li>Any win: ${points.base}</li><li>Self draw: +${points.selfDraw}, and all 3 players pay</li><li>7 pairs: +${points.sevenPairs}</li><li>Qing yi se: +${points.oneSuit}</li><li>Shi san yao: +${points.orphans}</li><li>Each kong in the winning hand: +${points.kong}</li><li>These all stack. On a discard win, only the thrower pays.</li></ul>
     <h3>East and rounds</h3><ul><li>East rolls two dice. Count that many players to the right, starting with East, to find the wall. Then count that many stacks in and deal from there.</li><li>A hand ends when ${RULES.bonusTiles} tiles are left. Those are never drawn.</li><li>If East wins or nobody does, East stays. If anyone else wins, East moves to the player on the right.</li><li>Each time East moves, a round ends. A game is ${RULES.rounds} rounds.</li><li>If nobody wins, the next win is worth +${points.tie}. More ties in a row add up.</li></ul>
     <h3>Bonus tiles</h3><ul><li>The winner draws ${RULES.bonusTiles} more tiles. Each match is +${points.bonusEach}.</li><li>${bonusText}</li><li>Any suit counts. Winds and dragons don't.</li><li>Directions go around to the right from whoever is East that hand.</li></ul>

@@ -132,7 +132,6 @@ test('you grab from the front of the wall, and from the back after a kong', () =
   while (s.g.phase === 'claim') { const p = [0, 2, 3].find((x) => s.g.options(x).length); s.g.act(p, { type: 'pass' }); }
   assert.equal(s.g.phase, 'draw');
   s.g.act(2, { type: 'draw', end: 'front' });
-  assert.deepEqual(s.g.broken, [false, false, false, false]);
   assert.equal(s.g.drawn, wall[wall.length - 1]);
 });
 
@@ -154,27 +153,14 @@ test('with 3 in hand you can pong or kong, and after a pong you can kong later',
   assert.deepEqual([s.g.phase, s.g.fromBack], ['draw', true]);
 });
 
-test('xiao xiang gong: wrong end or no draw means that hand cannot win', () => {
-  const ready = () => {
-    const s = setup(1, 'E E E 1m 1m 1m 2m 3m 4m 5m 5m 5m 9m', 'E');
-    s.throwIt();
-    s.g.act(1, { type: 'kong', kind: T('E')[0] });
-    s.g.wall[0] = s.g.wall[s.g.wall.length - 1] = T('9m')[0]; // both ends would complete the hand
-    return s;
-  };
-  const right = ready();
-  right.g.act(1, { type: 'draw', end: 'back' });
-  assert.ok(right.types().includes('win'));
-  const wrong = ready();
-  wrong.g.act(1, { type: 'draw', end: 'front' });
-  assert.ok(!wrong.types().includes('win'));
-  const forgot = ready();
-  forgot.g.act(1, { type: 'discard', kind: T('5m')[0] });
-  assert.equal(forgot.g.hands[1].length, 9); // one short
-  assert.equal(forgot.g.broken[1], true);
-  assert.ok(!forgot.g.claimOptions(1, 0, T('9m')[0]).some((o) => o.type === 'win'));
-  forgot.g.startHand();
-  assert.equal(forgot.g.broken[1], false);
+test('safety rails: you must take the correct tile before you can throw', () => {
+  const s = setup(1, 'E E E 1m 1m 1m 2m 3m 4m 5m 5m 5m 9m', 'E');
+  s.throwIt();
+  s.g.act(1, { type: 'kong', kind: T('E')[0] });
+  assert.throws(() => s.g.act(1, { type: 'discard', kind: T('5m')[0] }));
+  assert.throws(() => s.g.act(1, { type: 'draw', end: 'front' }));
+  s.g.act(1, { type: 'draw', end: 'back' });
+  assert.ok(s.types().includes('discard'));
 });
 
 test('shi san yao is 150, and self draw adds 9', () => {
@@ -290,7 +276,7 @@ for (const seed of [7, 8, 9]) test('100 full bot hands stay legal, seed ' + seed
       if (allPongs) seen.allPongs = (seen.allPongs || 0) + 1;
       if (new Set(every).size > 1) assert.ok(allPongs || r.lines.some((l) => l.label === '7 pairs' || l.label === 'Shi san yao'));
       seen.win++;
-      assert.ok(!r.broken.includes(true)); if (r.selfDraw) seen.self++; if (r.lines.some((l) => l.label === '7 pairs')) seen.pairs++; if (r.lines.some((l) => l.label.startsWith('Qing'))) seen.suit++; }
+      if (r.selfDraw) seen.self++; if (r.lines.some((l) => l.label === '7 pairs')) seen.pairs++; if (r.lines.some((l) => l.label.startsWith('Qing'))) seen.suit++; }
     assert.equal(g.scores.reduce((a, b) => a + b), 0);
     const winner = r.winner, dealer = g.dealer;
     if (g.finished()) { seen.games = (seen.games || 0) + 1; g = new Game(names, random); continue; }

@@ -162,8 +162,6 @@
       this.melds = [[], [], [], []];
       this.ponds = [[], [], [], []];
       this.locks = [null, null, null, null];
-      // Xiao xiang gong: took from the wrong end, or threw without taking a tile. Can't win this hand.
-      this.broken = [false, false, false, false];
       this.drawn = null;
       this.last = null;
       this.claims = null;
@@ -202,7 +200,7 @@
       // The last tiles are never drawn. They are the winner's bonus tiles.
       if (this.wall.length <= RULES.bonusTiles) {
         this.phase = 'over';
-        this.result = { winner: null, broken: [...this.broken] };
+        this.result = { winner: null };
         return;
       }
       this.phase = 'draw';
@@ -210,7 +208,6 @@
 
     grab(end) {
       const back = end === 'back';
-      if (back !== this.fromBack && this.wall.length > 1) this.broken[this.turn] = true;
       this.drawn = back ? this.wall.shift() : this.wall.pop();
       if (back) this.backTaken++;
       this.phase = 'discard';
@@ -234,14 +231,14 @@
       if (seat !== this.turn) return [];
       if (this.phase === 'roll') return [{ type: 'roll' }];
       if (this.phase === 'draw') {
-        // Nothing stops you from taking the wrong end or forgetting to take a tile.
-        return [{ type: 'draw', end: 'front' }, { type: 'draw', end: 'back' }, ...[...new Set(this.hands[seat])].map((kind) => ({ type: 'discard', kind }))];
+        // Safety rails: the only move is to take a tile from the correct end.
+        return [{ type: 'draw', end: this.fromBack ? 'back' : 'front' }];
       }
       if (this.phase !== 'discard') return [];
       const out = [];
       const tiles = this.allTiles(seat);
       if (this.drawn !== null) {
-        if (!this.broken[seat] && winInfo(tiles, this.melds[seat])) out.push({ type: 'win' });
+        if (winInfo(tiles, this.melds[seat])) out.push({ type: 'win' });
         if (this.wall.length > RULES.bonusTiles) {
           const lock = this.locks[seat];
           countsOf(tiles).forEach((n, k) => {
@@ -259,7 +256,7 @@
       const hand = this.hands[seat];
       const c = countsOf(hand);
       const s = suitOf(k);
-      if (!this.broken[seat] && winInfo([...hand, k], this.melds[seat])) out.push({ type: 'win' });
+      if (winInfo([...hand, k], this.melds[seat])) out.push({ type: 'win' });
       const lock = this.locks[seat];
       if (s !== null && lock !== null && lock !== s) return out;
       if (c[k] >= 3 && this.wall.length > RULES.bonusTiles) out.push({ type: 'kong', kind: k });
@@ -304,7 +301,6 @@
     }
 
     discard(seat, k) {
-      if (this.phase === 'draw') this.broken[seat] = true;
       this.keepDrawn(seat);
       this.take(seat, k);
       this.ponds[seat].push(k);
@@ -410,7 +406,7 @@
       change.forEach((n, s) => { this.scores[s] += n; });
       this.phase = 'over';
       this.event = { seat, type: 'win' };
-      this.result = { winner: seat, from, selfDraw, winTile, groups: groupTiles([...this.hands[seat], winTile], info), hand: [...this.hands[seat]].sort((a, b) => a - b), melds: this.melds[seat], wind, numbers, bonus, lines, total, change, broken: [...this.broken] };
+      this.result = { winner: seat, from, selfDraw, winTile, groups: groupTiles([...this.hands[seat], winTile], info), hand: [...this.hands[seat]].sort((a, b) => a - b), melds: this.melds[seat], wind, numbers, bonus, lines, total, change };
     }
 
     // East stays after winning or after a tie. Otherwise it goes to the player on East's right.

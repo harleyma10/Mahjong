@@ -44,7 +44,6 @@ test('four people play whole games, and nobody is ever sent a hidden tile', () =
       for (const p of view.seats) assert.deepEqual(Object.keys(p).sort(), ['count', 'hasDrawn', 'lock', 'melds', 'name', 'pond', 'score', 'wind']);
       if (view.drawn !== null) assert.equal(g.turn, s);
       if (view.phase !== 'over') assert.equal(view.result, null);
-      assert.equal(t.got[s].view.broken, undefined);
       if (view.finished) { over = true; break; }
       if (view.phase === 'over') { if (!t.got[s].ready.includes(s)) { t.room.handle(s, { t: 'next' }); acted = true; } continue; }
       if (view.options.length) { const o = botMove(view); t.room.handle(s, { t: 'act', action: o }); if (t.room.game !== g || g.phase !== view.phase || g.turn !== view.turn) { acted = true; break; } }
@@ -222,7 +221,7 @@ test('the leftover wall shows only after the hand is over and someone reveals it
   assert.equal(t.got[1].view.wallTiles, undefined);
   t.room.game.phase = 'over';
   t.room.game.last = null;
-  t.room.game.result = { winner: null, broken: [false, false, false, false] };
+  t.room.game.result = { winner: null };
   t.room.handle(1, { t: 'reveal' });
   assert.equal(t.got[3].view.wallTiles.length, 83);
 });

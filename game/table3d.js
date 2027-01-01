@@ -423,8 +423,9 @@
       picked = hovered = null;
       const myDraw = view.options.some((o) => o.type === 'draw');
       const w = wallSlots(view);
-      ends = myDraw ? { front: 'w' + w.front, back: 'w' + w.back } : {};
-      glowKey = myDraw ? ends[view.fromBack ? 'back' : 'front'] : null;
+      const end = view.fromBack ? 'back' : 'front';
+      ends = myDraw ? { [end]: 'w' + w[end] } : {};
+      glowKey = myDraw ? ends[end] : null;
       drawDial(view);
       wake();
     }
