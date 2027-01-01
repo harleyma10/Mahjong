@@ -82,8 +82,10 @@ button { cursor: pointer; }
 #rules .btn { margin-top: 1.375rem; }
 
 #rotate { display: none; }
-@media (orientation: portrait) and (max-width: 700px) {
-  #rotate { display: block; position: fixed; left: 0; right: 0; bottom: 3.75rem; margin: 0; text-align: center; font-size: 1.25rem; font-weight: 600; }
+/* Phones and small tablets play sideways only: holding one upright covers the game. */
+@media (orientation: portrait) and (pointer: coarse) and (max-width: 900px) {
+  #rotate { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1.5rem; position: fixed; inset: 0; z-index: 99; margin: 0; padding: 2rem; background: #14190f; text-align: center; font-size: 1.4rem; font-weight: 600; }
+  #rotate::before { content: "📱"; font-size: 5rem; transform: rotate(90deg); }
 }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 
