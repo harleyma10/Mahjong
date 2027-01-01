@@ -148,7 +148,7 @@ button { cursor: pointer; }
 #start { gap: .75rem; }
 #start h1 { font-size: 4.5rem; }
 
-#ask { position: absolute; left: 50%; top: 40%; transform: translate(-50%, -50%); padding: 1.2rem 1.8rem; border-radius: 1rem; background: rgba(20, 25, 15, .96); display: flex; flex-direction: column; align-items: center; gap: .9rem; font-size: 1.3rem; font-weight: 600; text-align: center; }
-#ask div { display: flex; gap: .75rem; }
 
 #start p a { color: #fff; font-weight: 600; white-space: nowrap; }
+.cheat select { font: inherit; padding: .4rem; border-radius: .4rem; }
+.cheat p { margin: .4rem 0; }

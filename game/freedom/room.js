@@ -131,8 +131,9 @@
       else if (m.t === 'reveal' && this.overShown()) s.revealed = true;
       else if (m.t === 'clear' && this.game && this.game.phase !== 'roll') s.diceCleared = true;
       else if (m.t === 'act') this.playerAct(seat, m.action);
-      else if (m.t === 'ask') this.ask(seat, m.from, m.index);
-      else if (m.t === 'answer') this.answer(seat, m.yes === true);
+      else if (m.t === 'take') { if (this.canSneak()) this.game.takeFrom(seat, m.from, m.index); }
+      else if (m.t === 'putback') { if (this.canSneak()) this.game.putBack(seat); }
+      else if (m.t === 'accuse') this.accuse(seat, m.who, m.what);
       else if (m.t === 'wait') this.wait(seat);
       else if (m.t === 'next' && this.overShown() && !this.game.finished()) { if (!s.ready.includes(seat)) s.ready.push(seat); }
       else if (m.t === 'points' && host) this.setPoints(seat, m);
@@ -160,7 +161,7 @@
     }
 
     newHand() {
-      Object.assign(this.s, { ready: [], ask: null, revealed: false, diceCleared: false, overAt: 0, thrownAt: 0, readyAt: 0, waits: {}, turnKey: '' });
+      Object.assign(this.s, { ready: [], accusations: [], revealed: false, diceCleared: false, overAt: 0, thrownAt: 0, readyAt: 0, waits: {}, turnKey: '' });
       Object.assign(this.game.points, this.s.points);
     }
 
@@ -182,20 +183,18 @@
     }
     announce(text) { this.s.notice = { id: (this.s.notice ? this.s.notice.id : 0) + 1, text }; }
 
-    // "May I take that tile from your hand?"
-    ask(by, from, index) {
+    // Sneaking is silent: nothing is announced.
+    canSneak() { return !!this.game && this.s.pausedAt === null && !this.tileUp() && this.io.now() >= this.s.readyAt; }
+    // One call-out each per hand, and each cheat only pays out once.
+    accuse(by, who, what) {
       const { s, game } = this;
-      if (!game || s.ask || by === from || !['draw', 'discard'].includes(game.phase) || !game.canTake(from, index)) return;
-      s.ask = { by, from, index };
-      if (s.seats[from].bot) this.answer(from, true); // bots are only for testing, and always agree
-    }
-    answer(seat, yes) {
-      const { s, game } = this;
-      if (!s.ask || s.ask.from !== seat) return;
-      const { by, from, index } = s.ask;
-      s.ask = null;
-      if (yes && game.takeFrom(by, from, index)) this.announce(`${game.names[from]} let ${game.names[by]} take a tile`);
-      else this.announce(`${game.names[from]} said no to ${game.names[by]}`);
+      if (!this.overShown()) return;
+      const said = s.accusations || (s.accusations = []);
+      if (said.some((a) => a.by === by || (a.right && a.who === who && a.what === what))) return;
+      const result = game.accuse(by, who, what);
+      if (!result) return;
+      said.push(result);
+      this.announce(`${game.names[by]} called out ${game.names[who]}: ${result.right ? 'caught!' : 'wrong!'}`);
     }
 
     wait(seat) {
@@ -323,7 +322,7 @@
           view: game ? this.viewFor(seat) : null,
           msLeft: game ? this.msLeft(seat) : null,
           waiting: Object.keys(s.waits).map(Number), throws: s.throws, calls: s.calls,
-          ask: s.ask && { by: s.ask.by, from: s.ask.from, index: s.ask.from === seat ? s.ask.index : null },
+          accusations: s.accusations || [],
           revealed: !!s.revealed, ready: s.ready, paused: s.pausedAt !== null, claimSeconds: this.speed.claim / 1000,
         });
       });

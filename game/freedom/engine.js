@@ -164,8 +164,9 @@
       this.melds = [[], [], [], []];
       this.ponds = [[], [], [], []];
       this.locks = [null, null, null, null];
-      // Xiao xiang gong: took from the wrong end, or threw without taking a tile. Can't win this hand.
-      this.broken = [false, false, false, false];
+      // Every cheat this hand, kept secret until somebody calls it out. taken: tiles that can still be put back.
+      this.cheats = [];
+      this.taken = [[], [], [], []];
       this.drawn = null;
       this.last = null;
       this.claims = null;
@@ -203,7 +204,7 @@
       // The last tiles are never drawn. They are the winner's bonus tiles.
       if (this.wall.length <= RULES.bonusTiles) {
         this.phase = 'over';
-        this.result = { winner: null, broken: [...this.broken] };
+        this.result = { winner: null };
         return;
       }
       this.phase = 'draw';
@@ -211,7 +212,6 @@
 
     grab(end) {
       const back = end === 'back';
-      if (back !== this.fromBack && this.wall.length > 1) this.broken[this.turn] = true;
       this.drawn = this.takeWall(back ? this.backIndex() : this.wall.length - 1);
       this.phase = 'discard';
     }
@@ -234,14 +234,14 @@
       if (seat !== this.turn) return [];
       if (this.phase === 'roll') return [{ type: 'roll' }];
       if (this.phase === 'draw') {
-        // Nothing stops you from taking the wrong end or forgetting to take a tile.
+        // Nothing stops you from taking the wrong end or forgetting to take a tile. That is cheating if called out.
         return [{ type: 'draw', end: 'front' }, { type: 'draw', end: 'back' }, ...[...new Set(this.hands[seat])].map((kind) => ({ type: 'discard', kind }))];
       }
       if (this.phase !== 'discard') return [];
       const out = [];
       const tiles = this.allTiles(seat);
       if (this.drawn !== null) {
-        if (!this.broken[seat] && winInfo(tiles, this.melds[seat])) out.push({ type: 'win' });
+        if (winInfo(tiles, this.melds[seat])) out.push({ type: 'win' });
         if (this.wall.length > RULES.bonusTiles) {
           const lock = this.locks[seat];
           countsOf(tiles).forEach((n, k) => {
@@ -259,7 +259,7 @@
       const hand = this.hands[seat];
       const c = countsOf(hand);
       const s = suitOf(k);
-      if (!this.broken[seat] && winInfo([...hand, k], this.melds[seat])) out.push({ type: 'win' });
+      if (winInfo([...hand, k], this.melds[seat])) out.push({ type: 'win' });
       const lock = this.locks[seat];
       if (s !== null && lock !== null && lock !== s) return out;
       if (c[k] >= 3 && this.wall.length > RULES.bonusTiles) out.push({ type: 'kong', kind: k });
@@ -283,7 +283,8 @@
       return this.slots[1] === this.slots[0] - 1 && this.slots[1] % 2 === 0 ? 1 : 0;
     }
 
-    // Moves that break the rules of play. Nothing stops you, but that hand can't win.
+    // Moves that break the rules of play. Nothing stops you, but each one is remembered in case you are called out.
+    note(seat, what) { this.cheats.push({ by: seat, what }); }
     strayMove(seat, action) {
       if (this.phase !== 'draw' && this.phase !== 'discard') return false;
       const myDraw = this.phase === 'draw' && seat === this.turn;
@@ -293,35 +294,80 @@
         if (seat === this.turn || i < 0) return false;
         this.hands[seat].splice(i, 1);
         this.ponds[seat].push(action.kind);
-        this.broken[seat] = true;
+        this.note(seat, 'throw');
         return true;
       }
       if (action.type !== 'draw' || this.wall.length <= RULES.bonusTiles) return false;
-      if (myDraw && (action.end === 'front' || action.end === 'back')) return false;
       let i = -1;
       if (action.end === 'front') i = this.wall.length - 1;
       else if (action.end === 'back') i = this.backIndex();
       else if (action.end === 'any') i = this.slots.indexOf(action.slot);
       if (i < 0 || i >= this.wall.length) return false;
-      this.broken[seat] = true;
+      const middle = i !== this.wall.length - 1 && i !== this.backIndex();
+      const proper = i === (this.fromBack ? this.backIndex() : this.wall.length - 1);
+      if (myDraw && proper && action.end !== 'any') return false;
+      if (!myDraw) this.note(seat, 'turn');
+      if (middle) this.note(seat, 'middle');
+      else if (myDraw && !proper) this.note(seat, 'end');
+      const slot = this.slots[i];
+      const kind = this.takeWall(i);
+      if (!myDraw || !proper) this.taken[seat].push({ kind, slot });
       if (myDraw) {
-        this.drawn = this.takeWall(i);
+        this.drawn = kind;
         this.phase = 'discard';
       } else {
-        this.hands[seat].push(this.takeWall(i));
+        this.hands[seat].push(kind);
         if (this.phase === 'draw') this.startDraw(this.fromBack); // that may have been the last tile
       }
       return true;
     }
 
-    // Taking a tile out of someone's hand. The table only does this once they have said yes.
+    // Sneaking a tile out of someone's hand. No permission needed.
     takeFrom(by, from, index) {
       if ((this.phase !== 'draw' && this.phase !== 'discard') || by === from || !this.canTake(from, index)) return false;
-      this.hands[by].push(this.hands[from].splice(index, 1)[0]);
+      const kind = this.hands[from].splice(index, 1)[0];
+      this.hands[by].push(kind);
+      this.note(by, 'hand:' + from);
+      this.taken[by].push({ kind, from, index });
       return true;
     }
     canTake(from, index) {
       return [0, 1, 2, 3].includes(from) && Number.isInteger(index) && index >= 0 && index < this.hands[from].length && this.hands[from].length > 1;
+    }
+
+    // The last tile you sneaked, if you still hold it.
+    borrowed(seat) {
+      const t = this.taken[seat][this.taken[seat].length - 1];
+      if (!t || (this.phase !== 'draw' && this.phase !== 'discard')) return null;
+      return this.allTiles(seat).includes(t.kind) ? t : null;
+    }
+    // Back where it came from. It still counts as cheating.
+    putBack(seat) {
+      const t = this.borrowed(seat);
+      if (!t) return false;
+      this.taken[seat].pop();
+      const wasDrawn = seat === this.turn && this.drawn === t.kind;
+      if (wasDrawn) this.drawn = null;
+      else this.take(seat, t.kind);
+      if (t.from === undefined) {
+        const i = this.slots.findIndex((s) => s < t.slot);
+        const at = i < 0 ? this.slots.length : i;
+        this.wall.splice(at, 0, t.kind);
+        this.slots.splice(at, 0, t.slot);
+        if (wasDrawn) this.phase = 'draw';
+      } else this.hands[t.from].splice(t.index, 0, t.kind);
+      return true;
+    }
+
+    // "You cheated!" Right: they pay you. Wrong: you pay them. The amount is this hand's winning total.
+    accuse(by, who, what) {
+      if (this.phase !== 'over' || by === who || ![0, 1, 2, 3].includes(who) || typeof what !== 'string') return null;
+      const right = this.cheats.some((c) => c.by === who && c.what === what);
+      const amount = this.result.total || this.points.base;
+      const [payer, payee] = right ? [who, by] : [by, who];
+      this.scores[payer] -= amount;
+      this.scores[payee] += amount;
+      return { by, who, what, right, amount };
     }
 
     act(seat, action) {
@@ -355,7 +401,7 @@
     }
 
     discard(seat, k) {
-      if (this.phase === 'draw') this.broken[seat] = true;
+      if (this.phase === 'draw') this.note(seat, 'nodraw');
       this.keepDrawn(seat);
       this.take(seat, k);
       this.ponds[seat].push(k);
@@ -461,7 +507,7 @@
       change.forEach((n, s) => { this.scores[s] += n; });
       this.phase = 'over';
       this.event = { seat, type: 'win' };
-      this.result = { winner: seat, from, selfDraw, winTile, groups: groupTiles([...this.hands[seat], winTile], info), hand: [...this.hands[seat]].sort((a, b) => a - b), melds: this.melds[seat], wind, numbers, bonus, lines, total, change, broken: [...this.broken] };
+      this.result = { winner: seat, from, selfDraw, winTile, groups: groupTiles([...this.hands[seat], winTile], info), hand: [...this.hands[seat]].sort((a, b) => a - b), melds: this.melds[seat], wind, numbers, bonus, lines, total, change };
     }
 
     // East stays after winning or after a tie. Otherwise it goes to the player on East's right.
@@ -501,6 +547,7 @@
         hand: [...this.hands[me]],
         drawn: this.turn === me ? this.drawn : null,
         options: this.options(me),
+        canPutBack: !!this.borrowed(me),
         seats: [0, 1, 2, 3].map((s) => ({
           name: this.names[s],
           wind: this.wind(s),

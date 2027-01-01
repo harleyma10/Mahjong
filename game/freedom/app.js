@@ -181,7 +181,7 @@
       try {
         stage = Table3D($('table'), {
           pick, discard, dice: useDice, arranged: () => renderKeys(state.view), draw: (end, slot) => act(end === 'any' ? { type: 'draw', end, slot } : { type: 'draw', end }),
-          ask: (from, index) => link.send({ t: 'ask', from, index }), instant: FAST, moved: () => stage && placeLabels(),
+          take: (from, index) => { if (confirm(`Sneak a tile from ${state.view.seats[from].name}?`)) link.send({ t: 'take', from, index }); }, instant: FAST, moved: () => stage && placeLabels(),
         });
       } catch (err) {
         console.error(err);
@@ -194,7 +194,7 @@
     if (old && next.calls !== before.calls && view.event) say(CALLS[view.event.type]);
     if (rolling) return;
     const fresh = view.handNo !== seenHand;
-    if (fresh) { seenHand = view.handNo; myTiles = []; drawnId = null; }
+    if (fresh) { seenHand = view.handNo; myTiles = []; drawnId = null; picks.who = picks.what = ''; }
     if (view.dice && dealtHand !== view.handNo) {
       dealtHand = view.handNo;
       if (old && !fresh && old.phase === 'roll') return rollDice(view);
@@ -277,19 +277,22 @@
     }).join('');
     renderKeys(view);
     renderBar(view);
-    renderAsk(view);
     if (gone.length) $('bar').innerHTML = '';
   }
 
-  // ---------- someone wants one of your tiles ----------
-  function renderAsk(view) {
-    const ask = state.ask;
-    const mine = ask && ask.from === view.me;
-    $('ask').hidden = !ask || (!mine && ask.by !== view.me);
-    if ($('ask').hidden) return;
-    $('ask').innerHTML = mine
-      ? `<span>${esc(view.seats[ask.by].name)} wants to take this from your hand</span>${tile(view.hand[ask.index], 56)}<div><button type="button" class="btn yellow" data-yes="1">Accept</button><button type="button" class="btn" data-yes="0">No</button></div>`
-      : `<span>Waiting for ${esc(view.seats[ask.from].name)} to answer</span>`;
+  // ---------- calling out cheaters ----------
+  const picks = { who: '', what: '' };
+  function cheatText(what, view) {
+    if (what.startsWith('hand:')) return `took a tile from ${esc(view.seats[what.slice(5)].name)}'s hand`;
+    return { middle: 'took from the middle of the wall', end: 'took from the wrong end of the wall', turn: 'took from the wall out of turn', nodraw: 'threw without taking a tile', throw: 'threw out of turn' }[what];
+  }
+  function cheatBox(view) {
+    const said = state.accusations.map((a) => `<p>${esc(view.seats[a.by].name)} said ${esc(view.seats[a.who].name)} ${cheatText(a.what, view)}. ${a.right ? `<b>Caught!</b> ${esc(view.seats[a.who].name)} pays ${a.amount}.` : `<b>Wrong.</b> ${esc(view.seats[a.by].name)} pays ${a.amount}.`}</p>`).join('');
+    if (state.accusations.some((a) => a.by === view.me)) return `<div class="cheat">${said}</div>`;
+    const who = view.seats.map((s, i) => (i === view.me ? '' : `<option value="${i}" ${picks.who === String(i) ? 'selected' : ''}>${esc(s.name)}</option>`)).join('');
+    const whats = ['middle', 'end', 'turn', 'nodraw', 'throw', ...[0, 1, 2, 3].map((i) => 'hand:' + i)];
+    const what = whats.map((w) => `<option value="${w}" ${picks.what === w ? 'selected' : ''}>${cheatText(w, view)}</option>`).join('');
+    return `<div class="cheat">${said}<h3>Did anyone cheat?</h3><select id="cheat-who" aria-label="Who cheated"><option value="">Who?</option>${who}</select> <select id="cheat-what" aria-label="What they did"><option value="">Did what?</option>${what}</select> <button class="btn" type="button" id="accuse">You cheated!</button><p>Right: they pay you the winning amount. Wrong: you pay them.</p></div>`;
   }
 
   // ---------- the clock ----------
@@ -331,7 +334,7 @@
   // Hidden buttons so the game also works from the keyboard: Tab lifts a tile, arrows move it, Enter throws it.
   function renderKeys(view) {
     const had = $('keys').contains(document.activeElement) ? document.activeElement.dataset.key || 'draw' : null;
-    let html = (view.phase === 'draw' || view.phase === 'discard') && view.wallCount > RULES.bonusTiles ? '<button type="button" data-draw="front">Take from the front of the wall</button><button type="button" data-draw="back">Take from the back of the wall</button>' : '';
+    let html = inPlay(view) && view.wallCount > RULES.bonusTiles ? '<button type="button" data-draw="front">Take from the front of the wall</button><button type="button" data-draw="back">Take from the back of the wall</button>' : '';
     if (view.phase !== 'over') {
       html += myTiles.map((t) => `<button type="button" data-key="me:${t.id}" aria-disabled="${!inPlay(view)}">${nameOf(t.kind)}</button>`).join('');
     }
@@ -391,8 +394,10 @@
         if (o.type === 'kong') html += button('Kong ' + nameOf(o.kind), o, 'red');
       }
       if (picked !== null && inPlay(view)) html = `<span>${nameOf(picked.kind)}</span>` + html + button('Discard', { type: 'discard' }, 'yellow');
-      if (html) html = `<div class="${barActions.length ? '' : 'plain'}">${html}</div>`;
+      if (view.canPutBack) html += '<button type="button" class="btn" id="putback">Put it back</button>';
+      if (html) html = `<div class="${barActions.length || view.canPutBack ? '' : 'plain'}">${html}</div>`;
     }
+    if (view.canPutBack && !html) html = '<div><button type="button" class="btn" id="putback">Put it back</button></div>';
     $('bar').innerHTML = html;
   }
 
@@ -402,14 +407,13 @@
     $('result').hidden = false;
     $('result').classList.toggle('win', won || !!state.revealed);
     const waitingFor = state.people.map((p, i) => i).filter((i) => !state.people[i].bot && state.people[i].online && !state.ready.includes(i));
-    const dead = view.seats.filter((_, i) => r.broken[i]).map((s) => esc(s.name)).join(', ');
     const next = view.finished ? '<button class="btn yellow" type="button" id="next">Final scores</button>'
       : state.ready.includes(view.me) ? `<p>Waiting for ${waitingFor.map((i) => esc(state.people[i].name)).join(', ') || 'the next hand'}</p>`
         : '<button class="btn yellow" type="button" id="next">Next hand</button>';
     const reveal = !state.revealed && view.wallCount ? '<button class="btn" type="button" id="reveal">Reveal tiles</button>' : '';
     if (!won) {
       $('result').innerHTML = state.revealed ? `<div class="card mini"><h2>No winner</h2>${next}</div>`
-        : `<div class="card"><h2>No winner</h2><p>Only ${RULES.bonusTiles} tiles left. Nobody pays, East stays the same, and the next win is worth ${state.points.tie} more.</p>${dead ? `<p>Xiang gong this hand: ${dead}</p>` : ''}<div class="go">${next}${reveal}</div></div>`;
+        : `<div class="card"><h2>No winner</h2><p>Only ${RULES.bonusTiles} tiles left. Nobody pays, East stays the same, and the next win is worth ${state.points.tie} more.</p>${cheatBox(view)}<div class="go">${next}${reveal}</div></div>`;
       return;
     }
     const name = (s) => esc(view.seats[s].name);
@@ -419,12 +423,12 @@
       return;
     }
     const how = r.selfDraw ? `Drew the winning tile. Everyone pays ${r.total}.` : `${r.from === view.me ? 'You' : name(r.from)} threw the winning tile and ${r.from === view.me ? 'pay' : 'pays'} ${r.total}.`;
-    $('result').innerHTML = `<div class="card"><h2>${who}</h2><p>${how}${dead ? ` Xiang gong: ${dead}.` : ''}</p>
+    $('result').innerHTML = `<div class="card"><h2>${who}</h2><p>${how}</p>
       <div class="cols">
         <div><h3>Bonus tiles</h3><div class="bonus">${r.bonus.map((b) => `<div class="${b.hit ? 'hit' : ''}">${tile(b.kind, 40)}</div>`).join('') || 'No tiles left to draw'}</div><p>${DIRECTIONS[r.wind]} scores on ${r.numbers.join(', ').replace(/, (\d)$/, ' and $1')}</p></div>
         <div><h3>Points</h3><dl>${r.lines.map((l) => `<dt>${l.label}</dt><dd>+${l.points}</dd>`).join('')}<dt class="total">Total</dt><dd class="total">${r.total}</dd></dl></div>
         <div><h3>Scores</h3><dl>${view.seats.map((s, i) => `<dt>${esc(s.name)}${r.change[i] ? ` (${signed(r.change[i])})` : ''}</dt><dd>${s.score}</dd>`).join('')}</dl></div>
-      </div><div class="go">${next}${reveal}${state.revealed ? '<button class="btn" type="button" id="peek">Back to the table</button>' : ''}</div></div>`;
+      </div>${cheatBox(view)}<div class="go">${next}${reveal}${state.revealed ? '<button class="btn" type="button" id="peek">Back to the table</button>' : ''}</div></div>`;
   }
 
   function renderFinal() {
@@ -447,6 +451,7 @@
   });
   $('bar').addEventListener('click', (e) => {
     if (e.target.id === 'wait') return link.send({ t: 'wait' });
+    if (e.target.id === 'putback') return link.send({ t: 'putback' });
     const b = e.target.closest('[data-act]');
     if (!b) return;
     const action = barActions[b.dataset.act];
@@ -459,11 +464,19 @@
       goHome();
       return playAlone();
     }
+    if (e.target.id === 'accuse') {
+      if (picks.who === '' || picks.what === '') return;
+      return link.send({ t: 'accuse', who: Number(picks.who), what: picks.what });
+    }
     if (e.target.id === 'reveal') { peek = false; return link.send({ t: 'reveal' }); }
     if (e.target.id === 'peek') { peek = !peek; return update(); }
     if (e.target.id !== 'next') return;
     if (state.view.finished) return renderFinal();
     link.send({ t: 'next' });
+  });
+  $('result').addEventListener('change', (e) => {
+    if (e.target.id === 'cheat-who') picks.who = e.target.value;
+    if (e.target.id === 'cheat-what') picks.what = e.target.value;
   });
   $('lobby').addEventListener('click', async (e) => {
     const seat = e.target.closest('[data-sit]');
@@ -486,10 +499,6 @@
     goHome();
     if (code && phase !== 'lobby') $('room-code').value = code; // your seat is still there
   }
-  $('ask').addEventListener('click', (e) => {
-    const b = e.target.closest('[data-yes]');
-    if (b) link.send({ t: 'answer', yes: b.dataset.yes === '1' });
-  });
   $('paused').addEventListener('click', (e) => { if (e.target.id === 'end' && confirm('End this game for everyone? Scores will be lost.')) link.send({ t: 'end' }); });
   $('leave').addEventListener('click', () => {
     if (confirm(state.alone ? 'Leave this game? Scores will be lost.' : 'Leave for now? The game pauses until you come back with the same room code.')) leaveTable();
@@ -529,7 +538,7 @@
     const claimSeconds = state ? state.claimSeconds : 5;
     $('rules').innerHTML = `<h2 id="rules-title">Rules and points</h2>
     <h3>Ways to win</h3><ul><li>4 sets and a pair in one suit. Winds and dragons can be mixed in.</li><li>Pong pong hu: 4 pongs or kongs and a pair, in any suits</li><li>7 pairs, in any suits. Four of the same tile counts as 2 pairs.</li><li>Qing yi se: every tile in one suit, no winds or dragons</li><li>Shi san yao (13 orphans): every 1 and 9, every wind and every dragon, plus one more of any of them</li></ul>
-    <h3>Taking tiles</h3><ul><li>Your tiles stand on the table and are never sorted for you. Put them anywhere in front of you, or drop one onto another to stack. Drag into the middle to throw.</li><li>You can throw at any time and take any tile from the wall. Out of turn, that hand can't win.</li><li>Click another player's tile to ask for it. They choose Accept or No.</li><li>Nothing says whose turn it is or what was thrown. Keep track yourselves.</li><li>On your turn, take the next tile from the wall, where the last player took theirs. After a kong, take from the other end.</li><li>Nothing stops you or warns you. If you take from the wrong end, take when it isn't your turn, or throw without taking a tile, you can't win that hand.</li><li>Turns have no time limit.</li><li>When you can take a thrown tile, you have ${claimSeconds} seconds. Press Wait to get 30 seconds to think.</li><li>If you are next to draw, there is no countdown. Take your time, then take the tile or press Pass.</li><li>A win, pong or kong still goes ahead of someone who is waiting to eat.</li><li>Pong: 3 of the same, from anyone</li><li>Chow (eat): only from the player before you</li><li>Once you eat a suit, you can't eat or pong other suits. Winds and dragons are still fine.</li><li>To win after eating, your whole hand must be that suit, plus any winds and dragons.</li><li>If you already ponged a suit, you can't eat a different one.</li></ul>
+    <h3>Taking tiles</h3><ul><li>Your tiles stand on the table and are never sorted for you. Put them anywhere in front of you, or drop one onto another to stack. Drag into the middle to throw.</li><li>You can throw at any time and take any tile from the wall.</li><li>Click another player's tile to sneak it. Press Put it back to return a tile you sneaked.</li><li>After each hand you can call out one cheater. Name who and exactly what they did. Right: they pay you the winning amount (${points.base} if nobody won). Wrong: you pay them that amount.</li><li>Nothing says whose turn it is or what was thrown. Keep track yourselves.</li><li>On your turn, take the next tile from the wall, where the last player took theirs. After a kong, take from the other end.</li><li>Nothing stops you or warns you. Taking from the wrong end, taking or throwing out of turn, and throwing without taking a tile are all cheating, if someone calls it out.</li><li>Turns have no time limit.</li><li>When you can take a thrown tile, you have ${claimSeconds} seconds. Press Wait to get 30 seconds to think.</li><li>If you are next to draw, there is no countdown. Take your time, then take the tile or press Pass.</li><li>A win, pong or kong still goes ahead of someone who is waiting to eat.</li><li>Pong: 3 of the same, from anyone</li><li>Chow (eat): only from the player before you</li><li>Once you eat a suit, you can't eat or pong other suits. Winds and dragons are still fine.</li><li>To win after eating, your whole hand must be that suit, plus any winds and dragons.</li><li>If you already ponged a suit, you can't eat a different one.</li></ul>
     <h3>Points</h3><ul><li>Any win: ${points.base}</li><li>Self draw: +${points.selfDraw}, and all 3 players pay</li><li>7 pairs: +${points.sevenPairs}</li><li>Qing yi se: +${points.oneSuit}</li><li>Shi san yao: +${points.orphans}</li><li>Each kong in the winning hand: +${points.kong}</li><li>These all stack. On a discard win, only the thrower pays.</li></ul>
     <h3>East and rounds</h3><ul><li>East throws the dice by clicking them. Click them again to clear them away. East rolls two dice. Count that many players to the right, starting with East, to find the wall. Then count that many stacks in and deal from there.</li><li>A hand ends when ${RULES.bonusTiles} tiles are left. Those are never drawn.</li><li>If East wins or nobody does, East stays. If anyone else wins, East moves to the player on the right.</li><li>Each time East moves, a round ends. A game is ${RULES.rounds} rounds.</li><li>If nobody wins, the next win is worth +${points.tie}. More ties in a row add up.</li></ul>
     <h3>Bonus tiles</h3><ul><li>The winner draws ${RULES.bonusTiles} more tiles. Each match is +${points.bonusEach}.</li><li>${bonusText}</li><li>Any suit counts. Winds and dragons don't.</li><li>Directions go around to the right from whoever is East that hand.</li></ul>

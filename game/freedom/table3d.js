@@ -448,7 +448,7 @@
       const live = lastView.phase === 'draw' || lastView.phase === 'discard';
       if (t.key.startsWith('me:')) return t;
       if (live && t.key[0] === 'w' && lastView.wallCount > 4) return t;
-      if (live && t.key[0] === 'h') return t; // someone else's tile: you have to ask
+      if (live && t.key[0] === 'h') return t; // someone else's tile: you can sneak it
       return null;
     }
     const raise = (t, up) => send(t, { ...t.to, pos: t.to.home || t.to.pos }, 0, true) || (up && lift(t));
@@ -482,7 +482,7 @@
       if (t.die) return handlers.dice();
       if (t.key[0] === 'h') {
         const [seat, index] = t.key.slice(1).split(':').map(Number);
-        return handlers.ask(seat, index);
+        return handlers.take(seat, index);
       }
       canvas.setPointerCapture(e.pointerId);
       drag = { t, x: e.clientX, y: e.clientY, moved: false, wall: t.key[0] === 'w' ? Number(t.key.slice(1)) : null };

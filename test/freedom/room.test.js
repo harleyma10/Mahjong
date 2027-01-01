@@ -44,7 +44,7 @@ test('four people play whole games, and nobody is ever sent a hidden tile', () =
       for (const p of view.seats) assert.deepEqual(Object.keys(p).sort(), ['count', 'hasDrawn', 'lock', 'melds', 'name', 'pond', 'score', 'wind']);
       if (view.drawn !== null) assert.equal(g.turn, s);
       if (view.phase !== 'over') assert.equal(view.result, null);
-      assert.equal(t.got[s].view.broken, undefined);
+      assert.equal(t.got[s].view.cheats, undefined);
       if (view.finished) { over = true; break; }
       if (view.phase === 'over') { if (!t.got[s].ready.includes(s)) { t.room.handle(s, { t: 'next' }); acted = true; } continue; }
       if (view.options.length) { const o = botMove(view); t.room.handle(s, { t: 'act', action: o }); if (t.room.game !== g || g.phase !== view.phase || g.turn !== view.turn) { acted = true; break; } }
@@ -156,7 +156,7 @@ test('cheating messages are ignored', () => {
   t.room.handle(0, { t: 'act', action: { type: 'roll' } });
   t.pass(5000);
   const before = JSON.stringify(t.room.game.hands);
-  for (const m of [null, 5, {}, { t: 'act' }, { t: 'act', action: { type: 'win' } }, { t: 'act', action: { type: 'discard', kind: 'x' } }, { t: 'answer', yes: true }, { t: 'pause', on: true }, { t: 'points', points: { base: 9999 } }, { t: 'points', scores: [0, 500, 0, 0] }]) t.room.handle(1, m);
+  for (const m of [null, 5, {}, { t: 'act' }, { t: 'act', action: { type: 'win' } }, { t: 'act', action: { type: 'discard', kind: 'x' } }, { t: 'accuse', who: 0, what: 'middle' }, { t: 'pause', on: true }, { t: 'points', points: { base: 9999 } }, { t: 'points', scores: [0, 500, 0, 0] }]) t.room.handle(1, m);
   assert.equal(JSON.stringify(t.room.game.hands), before);
   assert.equal(t.room.s.points.base, 15);
   assert.deepEqual(t.room.game.scores, [0, 0, 0, 0]);
@@ -222,7 +222,7 @@ test('the leftover wall shows only after the hand is over and someone reveals it
   assert.equal(t.got[1].view.wallTiles, undefined);
   t.room.game.phase = 'over';
   t.room.game.last = null;
-  t.room.game.result = { winner: null, broken: [false, false, false, false] };
+  t.room.game.result = { winner: null };
   t.room.handle(1, { t: 'reveal' });
   assert.equal(t.got[3].view.wallTiles.length, 83);
 });
@@ -255,21 +255,22 @@ test('anyone can clear the dice off the table once they are thrown', () => {
   assert.equal(t.got[0].view.diceCleared, true);
 });
 
-test('taking a tile from a hand needs that player to say yes', () => {
+test('sneaking is silent, and each player can call out once after the hand', () => {
   const t = four();
   t.room.handle(0, { t: 'start' });
   t.room.handle(0, { t: 'act', action: { type: 'roll' } });
   t.pass(5000);
   const g = t.room.game;
-  t.room.handle(1, { t: 'ask', from: 2, index: 0 });
-  assert.equal(t.got[0].ask.index, null);
-  assert.equal(t.got[2].ask.index, 0);
-  t.room.handle(3, { t: 'answer', yes: true }); // not theirs to answer
-  t.room.handle(2, { t: 'answer', yes: false });
-  assert.equal(g.hands[2].length, 13);
-  t.room.handle(1, { t: 'ask', from: 2, index: 0 });
-  t.room.handle(2, { t: 'answer', yes: true });
-  assert.deepEqual([g.hands[1].length, g.hands[2].length, t.got[0].ask], [14, 12, null]);
+  t.room.handle(1, { t: 'take', from: 2, index: 0 });
+  assert.deepEqual([g.hands[1].length, g.hands[2].length, t.got[2].notice], [14, 12, null]);
+  assert.equal(t.got[1].view.canPutBack, true);
+  g.phase = 'over';
+  g.last = null;
+  g.result = { winner: null };
+  t.room.handle(3, { t: 'accuse', who: 1, what: 'hand:2' });
+  t.room.handle(3, { t: 'accuse', who: 0, what: 'middle' }); // only one each
+  t.room.handle(0, { t: 'accuse', who: 1, what: 'hand:2' }); // already paid out
+  assert.deepEqual([t.got[0].accusations.length, g.scores], [1, [0, -15, 0, 15]]);
 });
 
 test('alone: three bots join, and the clock can pause', () => {
