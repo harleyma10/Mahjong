@@ -271,6 +271,9 @@
       const mine = view.seats[view.me], ids = new Set(view.mine.map((m) => m.id));
       for (const id of spots.keys()) if (!ids.has(id)) spots.delete(id);
       const step = STEP * SIZE, fresh = !spots.size, n = view.mine.length;
+      // Your pongs, chows and kongs sit at the right end of your side, out of the way of your hand.
+      const small = 0.8, wide = mine.melds.reduce((x, m) => x + (m.tiles.length * W + 0.3) * small, 0);
+      const edge = 11.8 - wide;
       view.mine.forEach(({ id }, i) => {
         if (spots.has(id)) return;
         let x = (i - (n - 1) / 2) * step + (view.gap && i === n - 1 ? 0.4 : 0), z = ROW_Z;
@@ -278,7 +281,8 @@
           // A new tile goes to the right of your front row.
           const row = [...spots.values()].filter((p) => Math.abs(p.z - ROW_Z) < 0.8);
           x = row.length ? Math.max(...row.map((p) => p.x)) + step : 0;
-          if (x > 11.2) { x = 11.2; z = ROW_Z - 1.6; }
+          const limit = Math.min(11.2, edge - step / 2);
+          if (x > limit) { x = limit; z = ROW_Z - 1.6; }
         }
         spots.set(id, { x, z, order: order++ });
       });
@@ -288,10 +292,9 @@
         const pos = new T.Vector3(at.x, (H / 2) * SIZE, at.z).addScaledVector(TILE_UP, level * H * SIZE);
         out.set('me:' + id, { pos, quat: HAND_POSE.clone(), scale: SIZE, kind, mine: true });
       });
-      const small = 0.8, wide = mine.melds.reduce((x, m) => x + (m.tiles.length * W + 0.3) * small, 0);
-      let u = -wide / 2 + (W * small) / 2;
+      let u = edge + (W * small) / 2 + 0.3 * small;
       mine.melds.forEach((m, mi) => {
-        m.tiles.forEach((kind, ti) => { out.set(`m${view.me}:${mi}:${ti}`, { ...place(0, u, D * 0.4, 11.85, FACE_UP, small), kind }); u += W * small; });
+        m.tiles.forEach((kind, ti) => { out.set(`m${view.me}:${mi}:${ti}`, { ...place(0, u, D * 0.4, ROW_Z, FACE_UP, small), kind }); u += W * small; });
         u += 0.3 * small;
       });
       return out;
