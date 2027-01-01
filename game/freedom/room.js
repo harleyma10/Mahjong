@@ -172,12 +172,14 @@
       const { s, game } = this;
       const whole = (n, min) => Number.isInteger(n) && n >= min && n <= 99999;
       const said = [];
+      const edited = [0, 0, 0, 0];
       for (const k of Object.keys(POINTS)) {
         if (points && whole(points[k], 0) && points[k] !== s.points[k]) { s.points[k] = points[k]; said.push('points'); }
       }
       if (game && Array.isArray(scores)) {
-        scores.slice(0, 4).forEach((n, i) => { if (whole(n, -99999) && n) { game.scores[i] += n; said.push(`${game.names[i]} ${n > 0 ? '+' : ''}${n}`); } });
+        scores.slice(0, 4).forEach((n, i) => { if (whole(n, -99999) && n) { game.scores[i] += n; edited[i] = n; said.push(`${game.names[i]} ${n > 0 ? '+' : ''}${n}`); } });
       }
+      if (edited.some(Boolean)) game.record(`Edited by ${s.seats[seat].name}`, edited);
       if (game && s.alone) Object.assign(game.points, s.points);
       if (!said.length) return;
       const what = [...new Set(said)].map((x) => (x === 'points' ? 'the point values' + (game && !s.alone ? ' from the next hand' : '') : x)).join(', ');

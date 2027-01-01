@@ -535,6 +535,13 @@
     kong: 'Each kong', bonusEach: 'Each matching bonus tile', tie: 'After a tie',
   };
   let shownScores = null;
+  // Every win, tie and penalty so far, one line each.
+  function historyTable() {
+    const view = state && state.view;
+    if (!view || !view.history.length) return '';
+    const rows = view.history.map((h) => `<tr><td>${h.round}</td><th scope="row">${esc(h.what)}</th>${h.change.map((n) => `<td>${n ? signed(n) : ''}</td>`).join('')}</tr>`).join('');
+    return `<h3>Score history</h3><table class="history"><thead><tr><th>Round</th><th></th>${view.seats.map((s) => `<th>${esc(s.name)}</th>`).join('')}</tr></thead><tbody>${rows}</tbody><tfoot><tr><td></td><th scope="row">Total</th>${view.seats.map((s) => `<td>${signed(s.score)}</td>`).join('')}</tr></tfoot></table>`;
+  }
   function showPoints() {
     const now = state ? state.points : myPoints;
     const locked = !!state && state.me !== state.host;
@@ -544,6 +551,7 @@
       <p>The first number is for any win. The rest are added on top. ${locked ? `Only the host, ${esc(state.people[state.host].name)}, can change them.` : state && !state.alone ? 'Everyone sees what you change. New values start with the next hand.' : 'Changes count from the next win.'}</p>
       <div class="fields">${Object.keys(POINT_LABELS).map((k) => field('p-' + k, POINT_LABELS[k], now[k], 0, ['oneSuit', 'orphans'].includes(k) ? ` <small data-total="${k}"></small>` : '')).join('')}</div>
       ${shownScores ? `<h3>Players' scores</h3><div class="fields">${shownScores.map((n, i) => field('s-' + i, esc(state.view.seats[i].name), n, -99999)).join('')}</div>` : ''}
+      ${historyTable()}
       <div class="go">${locked ? '' : '<button class="btn yellow" value="save">Save</button>'}<button class="btn" value="cancel" formnovalidate>${locked ? 'Close' : 'Cancel'}</button>${locked ? '' : '<button class="btn" type="button" id="usual">Usual points</button>'}</div></form>`;
     if (locked) document.querySelectorAll('#points input').forEach((x) => { x.disabled = true; });
     showTotals();

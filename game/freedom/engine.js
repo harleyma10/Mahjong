@@ -145,6 +145,7 @@
       this.round = 1;
       this.ties = 0;
       this.handNo = 0;
+      this.history = []; // every change to the scores, in order
       this.startHand();
     }
 
@@ -198,6 +199,7 @@
     }
 
     wind(seat) { return (seat - this.dealer + 4) % 4; }
+    record(what, change) { (this.history || (this.history = [])).push({ round: this.round, what, change }); }
 
     // The player whose turn it is must now take a tile. After a kong it comes from the back end of the wall.
     startDraw(fromBack) {
@@ -207,6 +209,7 @@
       if (this.wall.length <= RULES.bonusTiles) {
         this.phase = 'over';
         this.result = { winner: null };
+        this.record('Tie', [0, 0, 0, 0]);
         return;
       }
       this.phase = 'draw';
@@ -400,6 +403,7 @@
       const [payer, payee] = right ? [who, victim] : [victim, who];
       this.scores[payer] -= RULES.caught;
       this.scores[payee] += RULES.caught;
+      this.record(right ? `${this.names[victim]} caught ${this.names[who]}` : `Wrong call: ${this.names[victim]} on ${this.names[who]}`, [0, 1, 2, 3].map((s) => (s === payee ? RULES.caught : s === payer ? -RULES.caught : 0)));
       return { by: victim, who, right, amount: RULES.caught };
     }
 
@@ -414,6 +418,7 @@
       const [payer, payee] = right ? [who, by] : [by, who];
       this.scores[payer] -= amount;
       this.scores[payee] += amount;
+      this.record(right ? `${this.names[by]} caught ${this.names[who]}` : `Wrong call: ${this.names[by]} on ${this.names[who]}`, [0, 1, 2, 3].map((s) => (s === payee ? amount : s === payer ? -amount : 0)));
       return { by, who, what, right, amount, review };
     }
 
@@ -552,6 +557,7 @@
         if (s !== seat && (selfDraw || s === from)) { change[s] -= total; change[seat] += total; }
       }
       change.forEach((n, s) => { this.scores[s] += n; });
+      this.record(`${this.names[seat]} won${selfDraw ? ' (self draw)' : ''}`, change);
       this.phase = 'over';
       this.event = { seat, type: 'win' };
       this.result = { winner: seat, from, selfDraw, winTile, groups: groupTiles([...this.hands[seat], winTile], info), hand: [...this.hands[seat]].sort((a, b) => a - b), melds: this.melds[seat], wind, numbers, bonus, lines, total, change };
@@ -584,6 +590,7 @@
         round: this.round,
         dice: this.dice,
         finished: this.finished(),
+        history: this.history || [],
         wallCount: this.wall.length,
         wallSlots: [...(this.slots || [])].reverse().slice(0, this.wall.length),
         breakAt: this.breakAt,

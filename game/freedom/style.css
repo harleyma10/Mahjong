@@ -176,3 +176,7 @@ button { cursor: pointer; }
 #start { gap: .55rem; }
 #start h1 { font-size: 3.6rem; }
 #start h1 span { display: inline-block; }
+.history { width: 100%; border-collapse: collapse; font-size: .95rem; font-variant-numeric: tabular-nums; }
+.history th, .history td { padding: .25rem .3rem; text-align: right; border-bottom: 1px solid #c3cfc7; }
+.history th[scope="row"] { text-align: left; font-weight: 500; }
+.history tfoot { font-weight: 700; }

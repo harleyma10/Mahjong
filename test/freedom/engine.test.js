@@ -373,3 +373,11 @@ for (const seed of [7, 8, 9]) test('100 full bot hands stay legal, seed ' + seed
   }
   console.log(JSON.stringify(seen));
 });
+
+test('every score change is recorded', () => {
+  const s = setup(1, '2m 3m 3m 4m 4m 5m 5m 6m 7m N W W W', 'N');
+  s.throwIt();
+  s.g.act(1, { type: 'win' });
+  assert.deepEqual(s.g.history, [{ round: 1, what: 'B won', change: s.g.result.change }]);
+  assert.deepEqual(s.g.view(0).history, s.g.history);
+});
