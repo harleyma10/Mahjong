@@ -209,7 +209,7 @@
     }
 
     // ---------- the clock ----------
-    // The player who draws next has no countdown: nobody can go on until they decide anyway.
+    // The player who is next has no countdown on a thrown tile: nobody can go on until they decide anyway.
     nextUp(seat) { return seat === (this.game.last.from + 1) % 4; }
     // True while a thrown tile is in the middle. It lasts the same for every throw, so a pause gives nothing away.
     tileUp() {
@@ -270,6 +270,14 @@
         if (s.botStage !== stage) { s.botStage = stage; s.botAt = this.io.now() + speed.bot * (game.phase === 'draw' ? 0.4 : 1); }
         if (!this.reached(s.botAt)) return false;
         this.act(seat, botMove(game.view(seat)));
+        return true;
+      }
+      if (game.phase === 'draw') {
+        // Taking your tile happens by itself, from the back after a kong. You only choose what to do with it.
+        const stage = key + game.phase;
+        if (s.drawStage !== stage) { s.drawStage = stage; s.drawAt = this.io.now() + speed.bot * 0.4; }
+        if (!this.reached(s.drawAt)) return false;
+        this.act(seat, { type: 'draw', end: game.fromBack ? 'back' : 'front' });
         return true;
       }
       return false; // a person's turn waits for them

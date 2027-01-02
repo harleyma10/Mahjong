@@ -256,3 +256,15 @@ test('alone: three bots join, and the clock can pause', () => {
   t.room.handle(0, { t: 'pause', on: false });
   assert.equal(t.got[0].msLeft, null);
 });
+
+test('your tile is drawn for you when your turn comes', () => {
+  const t = four();
+  t.room.handle(0, { t: 'start' });
+  t.room.handle(0, { t: 'act', action: { type: 'roll' } });
+  t.pass(5000);
+  const g = t.room.game;
+  g.hands[1] = g.hands[2] = g.hands[3] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+  t.room.handle(0, { t: 'act', action: { type: 'discard', kind: g.hands[0].find((k) => k > 8) ?? g.hands[0][0] } });
+  for (let i = 0; i < 20 && g.drawn === null; i++) { t.pass(1000); if (g.phase === 'claim') t.room.handle(1, { t: 'act', action: { type: 'pass' } }); }
+  assert.deepEqual([g.turn, g.phase, g.drawn !== null], [1, 'discard', true]);
+});
